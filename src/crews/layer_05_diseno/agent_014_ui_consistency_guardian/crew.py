@@ -1,62 +1,65 @@
-"""Agent #014 — UI Consistency Guardian.
+"""Agent #014 — UI Consistency Guardian — agent module (Anthropic SDK direct).
 
 Vigilante de coherencia visual. Compara iteraciones contra estado aprobado.
 Poder de bloqueo: nada avanza si hay regresion no justificada.
 """
 
-from crewai import Agent, Crew, Process, Task
-from crewai.project import CrewBase, agent, crew, task
+from __future__ import annotations
 
-from src.infrastructure.llm_config import get_opus_llm
-from src.infrastructure.tools.context_manager_api_tool import ContextManagerAPITool
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from src.infrastructure.agents.config_loader import load_agent_config
+from src.infrastructure.agents.agent_runner import AgentRunner
+from src.infrastructure.tools.file_read_tool import FileReadTool
 from src.infrastructure.tools.directory_read_tool import DirectoryReadTool
 from src.infrastructure.tools.figma_mcp_tool import FigmaMCPTool
-from src.infrastructure.tools.file_read_tool import FileReadTool
+from src.infrastructure.tools.context_manager_api_tool import ContextManagerAPITool
 from src.infrastructure.tools.message_bus_tool import MessageBusTool
 
+if TYPE_CHECKING:
+    from src.infrastructure.agents.callbacks import AgentCallbacks
 
-@CrewBase
-class UIConsistencyGuardianCrew:
-    """Agent #014 — UI Consistency Guardian"""
+CREW_DIR = Path(__file__).parent
+TOOLS = [
+    FileReadTool(),
+    DirectoryReadTool(),
+    FigmaMCPTool(),
+    ContextManagerAPITool(),
+    MessageBusTool(),
+]
+MAX_ITER = 8
 
-    agents_config = "config/agents.yaml"
-    tasks_config = "config/tasks.yaml"
 
-    @agent
-    def ui_consistency_guardian(self) -> Agent:
-        return Agent(
-            config=self.agents_config["ui_consistency_guardian"],
-            llm=get_opus_llm(),
-            tools=[
-                FileReadTool(),
-                DirectoryReadTool(),
-                FigmaMCPTool(),
-                ContextManagerAPITool(),
-                MessageBusTool(),
-            ],
-            max_iter=8,
-            memory=False,
-            verbose=True,
-            allow_delegation=False,
+def run(client: Any, model_config: dict, inputs: dict, callbacks: AgentCallbacks | None = None) -> str:
+    """Execute ui_consistency_guardian tasks sequentially."""
+    config = load_agent_config(CREW_DIR, inputs)
+    agent_cfg = config["agents"]["ui_consistency_guardian"]
+
+    system_prompt = (
+        f"Rol: {agent_cfg['role']}\n"
+        f"Objetivo: {agent_cfg['goal']}\n"
+        f"Contexto: {agent_cfg['backstory']}"
+    )
+
+    results = []
+    for task_key, task_cfg in config["tasks"].items():
+        context = "\n\n".join(results) if results else ""
+        task_prompt = (
+            f"{task_cfg['description']}\n\n"
+            f"Resultado esperado:\n{task_cfg['expected_output']}"
         )
+        if context:
+            task_prompt = f"Contexto de tareas anteriores:\n{context}\n\n{task_prompt}"
 
-    @task
-    def detect_regressions(self) -> Task:
-        return Task(config=self.tasks_config["detect_regressions"])
+        if callbacks:
+            callbacks.on_task_start(task_key)
 
-    @task
-    def audit_design_system(self) -> Task:
-        return Task(config=self.tasks_config["audit_design_system"])
+        runner = AgentRunner(client, **model_config, max_iter=MAX_ITER)
+        result = runner.run(system_prompt, task_prompt, TOOLS, callbacks)
+        results.append(result)
 
-    @task
-    def generate_consistency_report(self) -> Task:
-        return Task(config=self.tasks_config["generate_consistency_report"])
+        if callbacks:
+            callbacks.on_task_complete(task_key, result)
 
-    @crew
-    def crew(self) -> Crew:
-        return Crew(
-            agents=self.agents,
-            tasks=self.tasks,
-            process=Process.sequential,
-            verbose=True,
-        )
+    return results[-1] if results else ""

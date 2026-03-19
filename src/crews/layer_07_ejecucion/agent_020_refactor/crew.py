@@ -1,66 +1,69 @@
-"""Agent #020 — Refactor Agent.
+"""Agent #020 — Refactor Agent — agent module (Anthropic SDK direct).
 
 Especialista en mejora continua. Detecta code smells y refactoriza
 sin cambiar comportamiento externo. Solo toca codigo mergeado y aprobado.
 """
 
-from crewai import Agent, Crew, Process, Task
-from crewai.project import CrewBase, agent, crew, task
+from __future__ import annotations
 
-from src.infrastructure.llm_config import get_sonnet_llm
-from src.infrastructure.tools.code_interpreter_tool import CodeInterpreterTool
-from src.infrastructure.tools.context_manager_api_tool import ContextManagerAPITool
-from src.infrastructure.tools.directory_read_tool import DirectoryReadTool
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from src.infrastructure.agents.config_loader import load_agent_config
+from src.infrastructure.agents.agent_runner import AgentRunner
 from src.infrastructure.tools.file_read_tool import FileReadTool
 from src.infrastructure.tools.file_writer_tool import FileWriterTool
+from src.infrastructure.tools.directory_read_tool import DirectoryReadTool
+from src.infrastructure.tools.code_interpreter_tool import CodeInterpreterTool
 from src.infrastructure.tools.git_tool import GitTool
+from src.infrastructure.tools.context_manager_api_tool import ContextManagerAPITool
 from src.infrastructure.tools.message_bus_tool import MessageBusTool
 
+if TYPE_CHECKING:
+    from src.infrastructure.agents.callbacks import AgentCallbacks
 
-@CrewBase
-class RefactorCrew:
-    """Agent #020 — Refactor Agent"""
+CREW_DIR = Path(__file__).parent
+TOOLS = [
+    FileReadTool(),
+    FileWriterTool(),
+    DirectoryReadTool(),
+    CodeInterpreterTool(),
+    GitTool(),
+    ContextManagerAPITool(),
+    MessageBusTool(),
+]
+MAX_ITER = 10
 
-    agents_config = "config/agents.yaml"
-    tasks_config = "config/tasks.yaml"
 
-    @agent
-    def refactor(self) -> Agent:
-        return Agent(
-            config=self.agents_config["refactor"],
-            llm=get_sonnet_llm(),
-            tools=[
-                FileReadTool(),
-                FileWriterTool(),
-                DirectoryReadTool(),
-                CodeInterpreterTool(),
-                GitTool(),
-                ContextManagerAPITool(),
-                MessageBusTool(),
-            ],
-            max_iter=10,
-            memory=False,
-            verbose=True,
-            allow_delegation=False,
+def run(client: Any, model_config: dict, inputs: dict, callbacks: AgentCallbacks | None = None) -> str:
+    """Execute refactor tasks sequentially."""
+    config = load_agent_config(CREW_DIR, inputs)
+    agent_cfg = config["agents"]["refactor"]
+
+    system_prompt = (
+        f"Rol: {agent_cfg['role']}\n"
+        f"Objetivo: {agent_cfg['goal']}\n"
+        f"Contexto: {agent_cfg['backstory']}"
+    )
+
+    results = []
+    for task_key, task_cfg in config["tasks"].items():
+        context = "\n\n".join(results) if results else ""
+        task_prompt = (
+            f"{task_cfg['description']}\n\n"
+            f"Resultado esperado:\n{task_cfg['expected_output']}"
         )
+        if context:
+            task_prompt = f"Contexto de tareas anteriores:\n{context}\n\n{task_prompt}"
 
-    @task
-    def detect_smells(self) -> Task:
-        return Task(config=self.tasks_config["detect_smells"])
+        if callbacks:
+            callbacks.on_task_start(task_key)
 
-    @task
-    def apply_refactoring(self) -> Task:
-        return Task(config=self.tasks_config["apply_refactoring"])
+        runner = AgentRunner(client, **model_config, max_iter=MAX_ITER)
+        result = runner.run(system_prompt, task_prompt, TOOLS, callbacks)
+        results.append(result)
 
-    @task
-    def track_tech_debt(self) -> Task:
-        return Task(config=self.tasks_config["track_tech_debt"])
+        if callbacks:
+            callbacks.on_task_complete(task_key, result)
 
-    @crew
-    def crew(self) -> Crew:
-        return Crew(
-            agents=self.agents,
-            tasks=self.tasks,
-            process=Process.sequential,
-            verbose=True,
-        )
+    return results[-1] if results else ""

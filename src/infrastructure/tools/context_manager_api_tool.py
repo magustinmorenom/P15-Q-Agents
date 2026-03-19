@@ -1,6 +1,6 @@
 """Context Manager API tool — interface to the 3-tier context system."""
 
-from crewai.tools import BaseTool
+from src.infrastructure.agents.base_tool import BaseTool
 from pydantic import BaseModel, Field
 
 

@@ -1,62 +1,65 @@
-"""Agent #013 — UI Agent.
+"""Agent #013 — UI Agent — agent module (Anthropic SDK direct).
 
 Disenador visual. Recibe wireframes del UX y aplica alta fidelidad.
 Produce design specs (CS-NNN), design system con tokens, style guide.
 """
 
-from crewai import Agent, Crew, Process, Task
-from crewai.project import CrewBase, agent, crew, task
+from __future__ import annotations
 
-from src.infrastructure.llm_config import get_opus_llm
-from src.infrastructure.tools.context_manager_api_tool import ContextManagerAPITool
-from src.infrastructure.tools.figma_mcp_tool import FigmaMCPTool
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from src.infrastructure.agents.config_loader import load_agent_config
+from src.infrastructure.agents.agent_runner import AgentRunner
 from src.infrastructure.tools.file_read_tool import FileReadTool
 from src.infrastructure.tools.file_writer_tool import FileWriterTool
+from src.infrastructure.tools.figma_mcp_tool import FigmaMCPTool
+from src.infrastructure.tools.context_manager_api_tool import ContextManagerAPITool
 from src.infrastructure.tools.message_bus_tool import MessageBusTool
 
+if TYPE_CHECKING:
+    from src.infrastructure.agents.callbacks import AgentCallbacks
 
-@CrewBase
-class UIAgentCrew:
-    """Agent #013 — UI Agent"""
+CREW_DIR = Path(__file__).parent
+TOOLS = [
+    FileReadTool(),
+    FileWriterTool(),
+    FigmaMCPTool(),
+    ContextManagerAPITool(),
+    MessageBusTool(),
+]
+MAX_ITER = 10
 
-    agents_config = "config/agents.yaml"
-    tasks_config = "config/tasks.yaml"
 
-    @agent
-    def ui_agent(self) -> Agent:
-        return Agent(
-            config=self.agents_config["ui_agent"],
-            llm=get_opus_llm(),
-            tools=[
-                FileReadTool(),
-                FileWriterTool(),
-                FigmaMCPTool(),
-                ContextManagerAPITool(),
-                MessageBusTool(),
-            ],
-            max_iter=10,
-            memory=False,
-            verbose=True,
-            allow_delegation=False,
+def run(client: Any, model_config: dict, inputs: dict, callbacks: AgentCallbacks | None = None) -> str:
+    """Execute ui_agent tasks sequentially."""
+    config = load_agent_config(CREW_DIR, inputs)
+    agent_cfg = config["agents"]["ui_agent"]
+
+    system_prompt = (
+        f"Rol: {agent_cfg['role']}\n"
+        f"Objetivo: {agent_cfg['goal']}\n"
+        f"Contexto: {agent_cfg['backstory']}"
+    )
+
+    results = []
+    for task_key, task_cfg in config["tasks"].items():
+        context = "\n\n".join(results) if results else ""
+        task_prompt = (
+            f"{task_cfg['description']}\n\n"
+            f"Resultado esperado:\n{task_cfg['expected_output']}"
         )
+        if context:
+            task_prompt = f"Contexto de tareas anteriores:\n{context}\n\n{task_prompt}"
 
-    @task
-    def create_design_system(self) -> Task:
-        return Task(config=self.tasks_config["create_design_system"])
+        if callbacks:
+            callbacks.on_task_start(task_key)
 
-    @task
-    def create_component_specs(self) -> Task:
-        return Task(config=self.tasks_config["create_component_specs"])
+        runner = AgentRunner(client, **model_config, max_iter=MAX_ITER)
+        result = runner.run(system_prompt, task_prompt, TOOLS, callbacks)
+        results.append(result)
 
-    @task
-    def create_style_guide(self) -> Task:
-        return Task(config=self.tasks_config["create_style_guide"])
+        if callbacks:
+            callbacks.on_task_complete(task_key, result)
 
-    @crew
-    def crew(self) -> Crew:
-        return Crew(
-            agents=self.agents,
-            tasks=self.tasks,
-            process=Process.sequential,
-            verbose=True,
-        )
+    return results[-1] if results else ""

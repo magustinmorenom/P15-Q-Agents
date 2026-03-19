@@ -1,7 +1,7 @@
 """Message bus tool for inter-agent communication."""
 
 import redis
-from crewai.tools import BaseTool
+from src.infrastructure.agents.base_tool import BaseTool
 from pydantic import BaseModel, Field
 
 from src.infrastructure.message_bus.bus import STREAMS

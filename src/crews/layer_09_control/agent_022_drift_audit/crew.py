@@ -1,62 +1,59 @@
-"""Agent #022 — Drift / Audit.
+"""Agent #022 — Drift / Audit — agent module (Anthropic SDK direct).
 
 Auditor de desvios macro. Compara plan contra realidad en 5 dimensiones.
 No bloquea — informa y recomienda.
 """
 
-from crewai import Agent, Crew, Process, Task
-from crewai.project import CrewBase, agent, crew, task
+from __future__ import annotations
 
-from src.infrastructure.llm_config import get_opus_llm
-from src.infrastructure.tools.context_manager_api_tool import ContextManagerAPITool
-from src.infrastructure.tools.directory_read_tool import DirectoryReadTool
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from src.infrastructure.agents.config_loader import load_agent_config
+from src.infrastructure.agents.agent_runner import AgentRunner
 from src.infrastructure.tools.file_read_tool import FileReadTool
-from src.infrastructure.tools.message_bus_tool import MessageBusTool
+from src.infrastructure.tools.directory_read_tool import DirectoryReadTool
+from src.infrastructure.tools.context_manager_api_tool import ContextManagerAPITool
 from src.infrastructure.tools.metrics_calculator_tool import MetricsCalculatorTool
+from src.infrastructure.tools.message_bus_tool import MessageBusTool
+
+if TYPE_CHECKING:
+    from src.infrastructure.agents.callbacks import AgentCallbacks
+
+CREW_DIR = Path(__file__).parent
+TOOLS = [FileReadTool(), DirectoryReadTool(), ContextManagerAPITool(), MetricsCalculatorTool(), MessageBusTool()]
+MAX_ITER = 8
 
 
-@CrewBase
-class DriftAuditCrew:
-    """Agent #022 — Drift / Audit"""
+def run(client: Any, model_config: dict, inputs: dict, callbacks: AgentCallbacks | None = None) -> str:
+    """Execute drift_audit tasks sequentially."""
+    config = load_agent_config(CREW_DIR, inputs)
+    agent_cfg = config["agents"]["drift_audit"]
 
-    agents_config = "config/agents.yaml"
-    tasks_config = "config/tasks.yaml"
+    system_prompt = (
+        f"Rol: {agent_cfg['role']}\n"
+        f"Objetivo: {agent_cfg['goal']}\n"
+        f"Contexto: {agent_cfg['backstory']}"
+    )
 
-    @agent
-    def drift_audit(self) -> Agent:
-        return Agent(
-            config=self.agents_config["drift_audit"],
-            llm=get_opus_llm(),
-            tools=[
-                FileReadTool(),
-                DirectoryReadTool(),
-                ContextManagerAPITool(),
-                MetricsCalculatorTool(),
-                MessageBusTool(),
-            ],
-            max_iter=8,
-            memory=False,
-            verbose=True,
-            allow_delegation=False,
+    results = []
+    for task_key, task_cfg in config["tasks"].items():
+        context = "\n\n".join(results) if results else ""
+        task_prompt = (
+            f"{task_cfg['description']}\n\n"
+            f"Resultado esperado:\n{task_cfg['expected_output']}"
         )
+        if context:
+            task_prompt = f"Contexto de tareas anteriores:\n{context}\n\n{task_prompt}"
 
-    @task
-    def measure_drift(self) -> Task:
-        return Task(config=self.tasks_config["measure_drift"])
+        if callbacks:
+            callbacks.on_task_start(task_key)
 
-    @task
-    def detect_scope_creep(self) -> Task:
-        return Task(config=self.tasks_config["detect_scope_creep"])
+        runner = AgentRunner(client, **model_config, max_iter=MAX_ITER)
+        result = runner.run(system_prompt, task_prompt, TOOLS, callbacks)
+        results.append(result)
 
-    @task
-    def validate_decisions(self) -> Task:
-        return Task(config=self.tasks_config["validate_decisions"])
+        if callbacks:
+            callbacks.on_task_complete(task_key, result)
 
-    @crew
-    def crew(self) -> Crew:
-        return Crew(
-            agents=self.agents,
-            tasks=self.tasks,
-            process=Process.sequential,
-            verbose=True,
-        )
+    return results[-1] if results else ""

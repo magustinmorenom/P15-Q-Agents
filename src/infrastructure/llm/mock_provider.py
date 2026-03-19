@@ -1,15 +1,15 @@
-"""MockLLM — zero-cost template responses for pipeline flow validation.
+"""MockAnthropicClient — zero-cost template responses for pipeline flow validation.
 
-Each agent gets a minimal but structurally valid response so the flow
-can progress through all phases without calling any real LLM.
+Drop-in replacement for anthropic.Anthropic() that returns pre-defined responses
+per agent, so the flow can progress through all phases without calling any real LLM.
 """
 
 from __future__ import annotations
 
-from crewai import LLM
+from dataclasses import dataclass, field
 
 
-# Template responses per agent. Keys are agent_id substrings matched from task context.
+# Template responses per agent. Keys are agent_id substrings matched from system prompt.
 MOCK_RESPONSES: dict[str, str] = {
     "agent_005": """# Technology Stack Decision (SAD)
 ## Backend: Python 3.12 + FastAPI
@@ -142,58 +142,109 @@ Deploy completado.""",
 Release validada. GO.""",
 }
 
-# Default response for unknown agents
 _DEFAULT_RESPONSE = "Task completed successfully. Mock output — no real LLM was called."
 
 
-class MockLLM(LLM):
-    """LLM that returns template responses without making API calls.
+# ── Mock response objects matching anthropic.types.Message shape ──────────
 
-    This is a CrewAI LLM subclass that intercepts the call() method
-    to return pre-defined responses, enabling zero-cost flow validation.
-    """
 
-    def __init__(self):
-        # Initialize with a dummy model — we override call()
-        super().__init__(model="openai/gpt-3.5-turbo", temperature=0, max_tokens=512)
+@dataclass
+class MockUsage:
+    input_tokens: int = 0
+    output_tokens: int = 0
 
-    def call(self, messages, callbacks=None, available_functions=None):
-        """Return a mock response based on message content."""
-        # Try to identify which agent is calling based on message content
-        msg_text = ""
-        if messages:
-            last = messages[-1]
-            if isinstance(last, dict):
-                msg_text = last.get("content", "")
-            elif hasattr(last, "content"):
-                msg_text = str(last.content)
-            else:
-                msg_text = str(last)
 
-        # Match agent by looking for agent_id patterns in the message
-        for agent_id, response in MOCK_RESPONSES.items():
-            if agent_id in msg_text:
-                return response
+@dataclass
+class MockTextBlock:
+    text: str
+    type: str = "text"
 
-        # Try to match by common keywords
-        msg_lower = msg_text.lower()
-        if "stack" in msg_lower or "tecnolog" in msg_lower:
-            return MOCK_RESPONSES["agent_005"]
-        if "backlog" in msg_lower or "prioriz" in msg_lower:
-            return MOCK_RESPONSES["agent_003"]
-        if "sprint" in msg_lower or "planific" in msg_lower:
-            return MOCK_RESPONSES["agent_004"]
-        if "arquitectura" in msg_lower or "architecture" in msg_lower:
-            return MOCK_RESPONSES["agent_006"]
-        if "gap" in msg_lower or "brecha" in msg_lower:
-            return MOCK_RESPONSES["agent_009"]
-        if "test" in msg_lower:
-            return MOCK_RESPONSES["agent_017"]
-        if "security" in msg_lower or "seguridad" in msg_lower:
-            return MOCK_RESPONSES["agent_023"]
-        if "deploy" in msg_lower or "ci/cd" in msg_lower:
-            return MOCK_RESPONSES["agent_025"]
-        if "release" in msg_lower or "go/no-go" in msg_lower:
-            return MOCK_RESPONSES["agent_026"]
 
-        return _DEFAULT_RESPONSE
+@dataclass
+class MockMessage:
+    content: list = field(default_factory=list)
+    stop_reason: str = "end_turn"
+    usage: MockUsage = field(default_factory=MockUsage)
+    model: str = "mock/template"
+    id: str = "mock_msg_001"
+    role: str = "assistant"
+    type: str = "message"
+
+
+# ── Mock client ──────────────────────────────────────────────────────────
+
+
+def _extract_agent_id(system: str, messages: list) -> str | None:
+    """Try to find an agent_XXX pattern in system prompt or messages."""
+    # Check system prompt first
+    for agent_id in MOCK_RESPONSES:
+        if agent_id in system:
+            return agent_id
+
+    # Check last user message
+    if messages:
+        last = messages[-1]
+        content = ""
+        if isinstance(last, dict):
+            content = str(last.get("content", ""))
+        else:
+            content = str(last)
+        for agent_id in MOCK_RESPONSES:
+            if agent_id in content:
+                return agent_id
+
+    return None
+
+
+def _match_by_keywords(system: str, messages: list) -> str:
+    """Fallback: match by keywords in system + messages."""
+    combined = system.lower()
+    if messages:
+        last = messages[-1]
+        if isinstance(last, dict):
+            combined += " " + str(last.get("content", "")).lower()
+
+    if "stack" in combined or "tecnolog" in combined:
+        return MOCK_RESPONSES["agent_005"]
+    if "backlog" in combined or "prioriz" in combined:
+        return MOCK_RESPONSES["agent_003"]
+    if "sprint" in combined or "planific" in combined:
+        return MOCK_RESPONSES["agent_004"]
+    if "arquitectura" in combined or "architecture" in combined:
+        return MOCK_RESPONSES["agent_006"]
+    if "gap" in combined or "brecha" in combined:
+        return MOCK_RESPONSES["agent_009"]
+    if "test" in combined:
+        return MOCK_RESPONSES["agent_017"]
+    if "security" in combined or "seguridad" in combined:
+        return MOCK_RESPONSES["agent_023"]
+    if "deploy" in combined or "ci/cd" in combined:
+        return MOCK_RESPONSES["agent_025"]
+    if "release" in combined or "go/no-go" in combined:
+        return MOCK_RESPONSES["agent_026"]
+
+    return _DEFAULT_RESPONSE
+
+
+class _MockMessages:
+    """Mimics anthropic.Anthropic().messages interface."""
+
+    @staticmethod
+    def create(model: str, system: str = "", messages: list | None = None, **kwargs) -> MockMessage:
+        messages = messages or []
+        agent_id = _extract_agent_id(system, messages)
+        if agent_id:
+            text = MOCK_RESPONSES[agent_id]
+        else:
+            text = _match_by_keywords(system, messages)
+
+        return MockMessage(
+            content=[MockTextBlock(text=text)],
+            usage=MockUsage(input_tokens=100, output_tokens=50),
+        )
+
+
+class MockAnthropicClient:
+    """Drop-in replacement for anthropic.Anthropic() in mock mode."""
+
+    messages = _MockMessages()

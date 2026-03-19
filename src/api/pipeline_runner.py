@@ -32,7 +32,7 @@ async def reset_agent_states() -> None:
 
 
 # ── Pipeline control ────────────────────────────────────────────────────────
-# threading.Event for pause/resume between agents (checked in flow._run_crew)
+# threading.Event for pause/resume between agents (checked in flow._run_agent)
 # and a stop flag to abort the pipeline entirely.
 
 _pause_event = threading.Event()
@@ -64,8 +64,7 @@ def stop_pipeline() -> None:
 
 
 def check_pipeline_control() -> None:
-    """Called before each crew execution. Blocks if paused, raises if stopped."""
-    # Wait while paused (blocks the sync thread)
+    """Called before each agent execution. Blocks if paused, raises if stopped."""
     _pause_event.wait()
     if _stop_flag.is_set():
         raise PipelineStopped("Pipeline detenido por el usuario")
@@ -229,7 +228,7 @@ def _msg_dict(msg: ChatMessage) -> dict:
 class _PhaseReporter:
     """Thread-safe reporter that pushes messages to the async event loop.
 
-    CrewAI crews run synchronously (blocking). We run them in a thread via
+    Agent modules run synchronously (blocking). We run them in a thread via
     asyncio.to_thread(). This reporter bridges sync thread → async loop
     using run_coroutine_threadsafe().
     """
@@ -245,7 +244,7 @@ class _PhaseReporter:
         return future.result(timeout=30)
 
     def phase(self, name: str, description: str):
-        self._run(_add_chat_message(self.session_id, "system", f"▶ Fase: {name} — {description}"))
+        self._run(_add_chat_message(self.session_id, "system", f"\u25b6 Fase: {name} \u2014 {description}"))
         if self.execution_logger:
             self.execution_logger.log("phase_start", phase_name=name, content=description)
 
@@ -303,9 +302,9 @@ def _run_flow_sync(
 ):
     """Run QAgentsFlow synchronously in a worker thread."""
     from src.flow import QAgentsFlow
-    from src.infrastructure.events.agent_detail_listener import activate, deactivate
     from src.infrastructure.checkpoint.manager import CheckpointManager
     from src.infrastructure.logging.execution_logger import ExecutionLogger
+    from src.infrastructure.agents.callbacks import AgentCallbacks
 
     # Reset control flags for this run
     _pause_event.set()   # unpaused
@@ -347,10 +346,19 @@ def _run_flow_sync(
         from src.infrastructure.approval.gate_controller import ApprovalGateController
         flow.gate_controller = ApprovalGateController(session_id, loop)
 
-    # Activate CrewAI event bus listener for real-time agent detail
-    activate(session_id, loop, exec_logger)
+    # Set up callbacks factory for real-time agent detail reporting
+    def make_callbacks(agent_id: str) -> AgentCallbacks:
+        return AgentCallbacks(
+            agent_id=agent_id,
+            session_id=session_id,
+            loop=loop,
+            ws_manager=ws_manager,
+            execution_logger=exec_logger,
+        )
+
+    flow.set_callbacks_factory(make_callbacks)
+
     try:
-        # Flow.kickoff() is SYNC — it blocks until complete.
         result = flow.kickoff()
         return result
     except Exception:
@@ -363,8 +371,6 @@ def _run_flow_sync(
         except Exception:
             logger.debug("Failed to save crash checkpoint", exc_info=True)
         raise
-    finally:
-        deactivate()
 
 
 # ── Main entry point ───────────────────────────────────────────────────────
@@ -403,7 +409,7 @@ async def run_pipeline(
     loop = asyncio.get_running_loop()
 
     try:
-        # CrewAI crews are blocking/sync — run in a thread pool.
+        # Agent modules are blocking/sync — run in a thread pool.
         await asyncio.to_thread(
             _run_flow_sync, project_name, project_description, root_folder,
             session_id, loop, pipeline_mode, resume_from,
@@ -415,5 +421,5 @@ async def run_pipeline(
         await _update_session_status(session_id, "stopped")
     except Exception as e:
         tb = traceback.format_exc()
-        await _add_chat_message(session_id, "system", f"Pipeline falló: {e}\n{tb}")
+        await _add_chat_message(session_id, "system", f"Pipeline fall\u00f3: {e}\n{tb}")
         await _update_session_status(session_id, "error")

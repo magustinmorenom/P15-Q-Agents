@@ -1,6 +1,6 @@
 """Task queue tool for managing work items."""
 
-from crewai.tools import BaseTool
+from src.infrastructure.agents.base_tool import BaseTool
 from pydantic import BaseModel, Field
 
 

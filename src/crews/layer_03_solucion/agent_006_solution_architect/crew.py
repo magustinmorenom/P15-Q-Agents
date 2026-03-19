@@ -1,62 +1,59 @@
-"""Agent #006 — Solution Architect.
+"""Agent #006 — Solution Architect — agent module (Anthropic SDK direct).
 
 Disenador de la estructura del sistema. Define bounded contexts (DDD),
 produce diagramas C4 (3 niveles), especifica contratos API, documenta SAD.
 """
 
-from crewai import Agent, Crew, Process, Task
-from crewai.project import CrewBase, agent, crew, task
+from __future__ import annotations
 
-from src.infrastructure.llm_config import get_opus_llm
-from src.infrastructure.tools.context_manager_api_tool import ContextManagerAPITool
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from src.infrastructure.agents.config_loader import load_agent_config
+from src.infrastructure.agents.agent_runner import AgentRunner
 from src.infrastructure.tools.file_read_tool import FileReadTool
 from src.infrastructure.tools.file_writer_tool import FileWriterTool
+from src.infrastructure.tools.context_manager_api_tool import ContextManagerAPITool
 from src.infrastructure.tools.mermaid_generator_tool import MermaidGeneratorTool
 from src.infrastructure.tools.message_bus_tool import MessageBusTool
 
+if TYPE_CHECKING:
+    from src.infrastructure.agents.callbacks import AgentCallbacks
 
-@CrewBase
-class SolutionArchitectCrew:
-    """Agent #006 — Solution Architect"""
+CREW_DIR = Path(__file__).parent
+TOOLS = [FileReadTool(), FileWriterTool(), ContextManagerAPITool(), MermaidGeneratorTool(), MessageBusTool()]
+MAX_ITER = 10
 
-    agents_config = "config/agents.yaml"
-    tasks_config = "config/tasks.yaml"
 
-    @agent
-    def solution_architect(self) -> Agent:
-        return Agent(
-            config=self.agents_config["solution_architect"],
-            llm=get_opus_llm(),
-            tools=[
-                FileReadTool(),
-                FileWriterTool(),
-                ContextManagerAPITool(),
-                MermaidGeneratorTool(),
-                MessageBusTool(),
-            ],
-            max_iter=10,
-            memory=False,
-            verbose=True,
-            allow_delegation=False,
+def run(client: Any, model_config: dict, inputs: dict, callbacks: AgentCallbacks | None = None) -> str:
+    """Execute solution_architect tasks sequentially."""
+    config = load_agent_config(CREW_DIR, inputs)
+    agent_cfg = config["agents"]["solution_architect"]
+
+    system_prompt = (
+        f"Rol: {agent_cfg['role']}\n"
+        f"Objetivo: {agent_cfg['goal']}\n"
+        f"Contexto: {agent_cfg['backstory']}"
+    )
+
+    results = []
+    for task_key, task_cfg in config["tasks"].items():
+        context = "\n\n".join(results) if results else ""
+        task_prompt = (
+            f"{task_cfg['description']}\n\n"
+            f"Resultado esperado:\n{task_cfg['expected_output']}"
         )
+        if context:
+            task_prompt = f"Contexto de tareas anteriores:\n{context}\n\n{task_prompt}"
 
-    @task
-    def define_bounded_contexts(self) -> Task:
-        return Task(config=self.tasks_config["define_bounded_contexts"])
+        if callbacks:
+            callbacks.on_task_start(task_key)
 
-    @task
-    def design_api_contracts(self) -> Task:
-        return Task(config=self.tasks_config["design_api_contracts"])
+        runner = AgentRunner(client, **model_config, max_iter=MAX_ITER)
+        result = runner.run(system_prompt, task_prompt, TOOLS, callbacks)
+        results.append(result)
 
-    @task
-    def produce_sad(self) -> Task:
-        return Task(config=self.tasks_config["produce_sad"])
+        if callbacks:
+            callbacks.on_task_complete(task_key, result)
 
-    @crew
-    def crew(self) -> Crew:
-        return Crew(
-            agents=self.agents,
-            tasks=self.tasks,
-            process=Process.sequential,
-            verbose=True,
-        )
+    return results[-1] if results else ""

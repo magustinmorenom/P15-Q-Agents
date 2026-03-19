@@ -3,7 +3,7 @@
 import subprocess
 from typing import ClassVar
 
-from crewai.tools import BaseTool
+from src.infrastructure.agents.base_tool import BaseTool
 from pydantic import BaseModel, Field
 
 

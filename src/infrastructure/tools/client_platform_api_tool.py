@@ -8,7 +8,7 @@ user's response.
 import os
 from typing import ClassVar
 
-from crewai.tools import BaseTool
+from src.infrastructure.agents.base_tool import BaseTool
 from pydantic import BaseModel, Field
 
 
@@ -61,13 +61,12 @@ class ClientPlatformAPITool(BaseTool):
             if not session_id:
                 return f"[Pregunta para el cliente]: {question} (sin conexion HITL — respuesta simulada)"
 
-            # Get the loop from the current thread context
-            # The gate controller is available via module-level state
-            from src.infrastructure.events.agent_detail_listener import _loop, _session_id
-            if not _loop or not _session_id:
+            # Get the loop from the running thread context
+            loop = asyncio.get_event_loop()
+            if not loop.is_running():
                 return f"[Pregunta para el cliente]: {question} (sin loop activo — respuesta simulada)"
 
-            gate_controller = ApprovalGateController(_session_id, _loop)
+            gate_controller = ApprovalGateController(session_id, loop)
             decision, comment = gate_controller.request_approval(
                 phase_name="analyst_question",
                 description=question,

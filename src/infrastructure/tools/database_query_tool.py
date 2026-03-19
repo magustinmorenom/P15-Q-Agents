@@ -1,6 +1,6 @@
 """Database query tool for agents (read-only)."""
 
-from crewai.tools import BaseTool
+from src.infrastructure.agents.base_tool import BaseTool
 from pydantic import BaseModel, Field
 
 

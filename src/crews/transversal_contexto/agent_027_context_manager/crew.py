@@ -1,67 +1,70 @@
-"""Agent #027 — Context Manager.
+"""Agent #027 — Context Manager — agent module (Anthropic SDK direct).
 
 Agente transversal que gestiona TODO el conocimiento. Almacena, indexa,
 segmenta, versiona y entrega contexto relevante a cada agente segun su rol.
 Opera como daemon — siempre activo.
 """
 
-from crewai import Agent, Crew, Process, Task
-from crewai.project import CrewBase, agent, crew, task
+from __future__ import annotations
 
-from src.infrastructure.llm_config import get_sonnet_llm
-from src.infrastructure.tools.context_manager_api_tool import ContextManagerAPITool
-from src.infrastructure.tools.database_query_tool import DatabaseQueryTool
-from src.infrastructure.tools.directory_read_tool import DirectoryReadTool
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from src.infrastructure.agents.config_loader import load_agent_config
+from src.infrastructure.agents.agent_runner import AgentRunner
 from src.infrastructure.tools.file_read_tool import FileReadTool
 from src.infrastructure.tools.file_writer_tool import FileWriterTool
-from src.infrastructure.tools.message_bus_tool import MessageBusTool
+from src.infrastructure.tools.directory_read_tool import DirectoryReadTool
+from src.infrastructure.tools.database_query_tool import DatabaseQueryTool
 from src.infrastructure.tools.vector_search_tool import VectorSearchTool
+from src.infrastructure.tools.context_manager_api_tool import ContextManagerAPITool
+from src.infrastructure.tools.message_bus_tool import MessageBusTool
+
+if TYPE_CHECKING:
+    from src.infrastructure.agents.callbacks import AgentCallbacks
+
+CREW_DIR = Path(__file__).parent
+TOOLS = [
+    FileReadTool(),
+    FileWriterTool(),
+    DirectoryReadTool(),
+    DatabaseQueryTool(),
+    VectorSearchTool(),
+    ContextManagerAPITool(),
+    MessageBusTool(),
+]
+MAX_ITER = 6
 
 
-@CrewBase
-class ContextManagerCrew:
-    """Agent #027 — Context Manager"""
+def run(client: Any, model_config: dict, inputs: dict, callbacks: AgentCallbacks | None = None) -> str:
+    """Execute context_manager tasks sequentially."""
+    config = load_agent_config(CREW_DIR, inputs)
+    agent_cfg = config["agents"]["context_manager"]
 
-    agents_config = "config/agents.yaml"
-    tasks_config = "config/tasks.yaml"
+    system_prompt = (
+        f"Rol: {agent_cfg['role']}\n"
+        f"Objetivo: {agent_cfg['goal']}\n"
+        f"Contexto: {agent_cfg['backstory']}"
+    )
 
-    @agent
-    def context_manager(self) -> Agent:
-        return Agent(
-            config=self.agents_config["context_manager"],
-            llm=get_sonnet_llm(),
-            tools=[
-                FileReadTool(),
-                FileWriterTool(),
-                DirectoryReadTool(),
-                DatabaseQueryTool(),
-                VectorSearchTool(),
-                ContextManagerAPITool(),
-                MessageBusTool(),
-            ],
-            max_iter=6,
-            memory=False,
-            verbose=True,
-            allow_delegation=False,
+    results = []
+    for task_key, task_cfg in config["tasks"].items():
+        context = "\n\n".join(results) if results else ""
+        task_prompt = (
+            f"{task_cfg['description']}\n\n"
+            f"Resultado esperado:\n{task_cfg['expected_output']}"
         )
+        if context:
+            task_prompt = f"Contexto de tareas anteriores:\n{context}\n\n{task_prompt}"
 
-    @task
-    def receive_document(self) -> Task:
-        return Task(config=self.tasks_config["receive_document"])
+        if callbacks:
+            callbacks.on_task_start(task_key)
 
-    @task
-    def deliver_context(self) -> Task:
-        return Task(config=self.tasks_config["deliver_context"])
+        runner = AgentRunner(client, **model_config, max_iter=MAX_ITER)
+        result = runner.run(system_prompt, task_prompt, TOOLS, callbacks)
+        results.append(result)
 
-    @task
-    def search_context(self) -> Task:
-        return Task(config=self.tasks_config["search_context"])
+        if callbacks:
+            callbacks.on_task_complete(task_key, result)
 
-    @crew
-    def crew(self) -> Crew:
-        return Crew(
-            agents=self.agents,
-            tasks=self.tasks,
-            process=Process.sequential,
-            verbose=True,
-        )
+    return results[-1] if results else ""
