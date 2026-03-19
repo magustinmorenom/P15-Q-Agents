@@ -1,0 +1,99 @@
+detect_regressions:
+  description: >
+    Comparar el estado actual de diseno y codigo contra la baseline
+    aprobada para detectar regresiones visuales. Para cada componente
+    y pantalla:
+
+    1. Leer la baseline aprobada del approved_state_registry
+    2. Leer el estado actual (specs CS-NNN, wireframes WF-NNN, codigo)
+    3. Comparar propiedad por propiedad:
+       - Tokens usados vs tokens esperados
+       - Estructura de layout vs estructura aprobada
+       - Elementos presentes vs elementos esperados
+       - Estados de componentes vs estados documentados
+    4. Clasificar diferencias encontradas:
+       - REGRESSION: cambio no intencional (se rompio algo)
+       - REMOVAL: feature aprobada que desaparecio
+       - MODIFICATION: cambio intencional sin aprobacion registrada
+       - ADDITION: nuevo elemento (ok si esta en la spec)
+    5. Para REGRESSION y REMOVAL: generar bloqueo con detalle
+    6. Para MODIFICATION: buscar justificacion en changelog/commits
+    7. Si no hay justificacion: bloquear. Si hay: registrar y aprobar.
+
+    Ejecutar despues de cada entrega del UI Agent o Code Generator.
+  expected_output: >
+    Reporte de regresiones con:
+    - regressions: lista de regresiones detectadas con detalle
+      (componente, propiedad, valor_esperado, valor_actual)
+    - removals: features aprobadas que desaparecieron
+    - modifications: cambios intencionales con/sin justificacion
+    - blocks: lista de bloqueos activos con razon
+    - approved_changes: cambios que pasaron validacion
+    - verdict: PASS (sin regresiones) | BLOCK (regresiones encontradas)
+  agent: ui_consistency_guardian
+
+audit_design_system:
+  description: >
+    Verificar que todos los componentes implementados cumplen con el
+    design system vigente. Para cada componente en el codigo y en Figma:
+
+    1. Verificar que todos los colores usados son tokens del design system
+       - Detectar hex colors hardcodeados que deberian ser tokens
+       - Verificar que los colores semanticos se usan correctamente
+         (error=rojo, success=verde, etc.)
+    2. Verificar tipografia:
+       - Font families son las definidas en el design system
+       - Font sizes estan en la escala definida
+       - Font weights son los permitidos
+    3. Verificar espaciado:
+       - Padding y margin usan la escala base
+       - No hay valores arbitrarios (13px, 7px, etc.)
+    4. Verificar componentes:
+       - Cada componente implementado tiene spec CS-NNN
+       - Las propiedades coinciden con la spec
+       - Todos los estados estan implementados
+    5. Verificar accesibilidad:
+       - Contraste WCAG AA cumplido (4.5:1 texto, 3:1 UI)
+       - ARIA roles presentes donde son requeridos
+
+    Generar lista de violaciones con severidad y correccion sugerida.
+  expected_output: >
+    Reporte de auditoria del design system con:
+    - violations: lista de violaciones con severidad (critical, warning, info)
+    - hardcoded_values: valores magicos detectados que deberian ser tokens
+    - missing_specs: componentes sin spec CS-NNN
+    - missing_states: estados documentados pero no implementados
+    - accessibility_issues: problemas de contraste o ARIA
+    - compliance_score: porcentaje de cumplimiento (0-100)
+    - recommendations: correcciones sugeridas priorizadas
+  agent: ui_consistency_guardian
+
+generate_consistency_report:
+  description: >
+    Compilar reporte consolidado de consistencia visual del sistema.
+    Combinar datos de deteccion de regresiones y auditoria de design
+    system en un unico reporte ejecutivo. Incluir:
+
+    1. Resumen ejecutivo: estado general de la consistencia visual
+    2. Score de consistencia: 0-100 basado en formula ponderada
+    3. Regresiones activas: lista con severidad y responsable
+    4. Bloqueos activos: items que no pueden avanzar hasta correccion
+    5. Tendencia: mejorando, estable o empeorando vs sprint anterior
+    6. Top 5 issues: los problemas mas criticos a resolver
+    7. Recomendaciones: acciones concretas priorizadas
+
+    Publicar reporte al dashboard via message bus.
+    Si el score < 80%, notificar al UI Agent y al Project Manager.
+    Si hay bloqueos activos, notificar al Code Generator tambien.
+  expected_output: >
+    Reporte de consistencia consolidado con:
+    - consistency_score: numero 0-100
+    - executive_summary: parrafo resumen del estado
+    - active_regressions: count y lista resumida
+    - active_blocks: count y lista resumida
+    - design_system_compliance: porcentaje
+    - trend: improving | stable | degrading
+    - top_issues: lista de los 5 problemas mas criticos
+    - recommendations: acciones priorizadas
+    - sprint_comparison: vs sprint anterior
+  agent: ui_consistency_guardian

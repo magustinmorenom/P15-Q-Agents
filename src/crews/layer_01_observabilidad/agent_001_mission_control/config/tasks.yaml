@@ -1,0 +1,73 @@
+monitor_agents:
+  description: >
+    Monitorear el estado de todos los agentes del sistema cada 30 segundos.
+    Para cada agente, registrar:
+    - Estado actual (active, idle, waiting, error, paused)
+    - Tarea en ejecucion (si aplica)
+    - Tiempo en estado actual
+    - Uso de recursos (iteraciones consumidas vs max_iter)
+
+    Generar un snapshot consolidado del estado del sistema y publicarlo
+    via WebSocket al dashboard. Si algun agente esta en estado 'error'
+    por mas de 60 segundos, generar una alerta automatica.
+
+    Usar agent_registry para consultar estados, websocket_push para
+    publicar al dashboard, y message_bus para notificar anomalias.
+  expected_output: >
+    JSON con el snapshot completo del sistema incluyendo:
+    - timestamp del snapshot
+    - array de agent_states con id, name, status, current_task, time_in_state
+    - summary con counts por estado (active, idle, waiting, error)
+    - anomalies array con agentes que requieren atencion
+  agent: mission_control
+
+trace_messages:
+  description: >
+    Rastrear todos los mensajes circulando entre agentes en el message bus.
+    Para cada mensaje, verificar:
+    - Que el agente destino existe y esta activo
+    - Que el mensaje fue recibido (ACK) dentro del timeout esperado
+    - Que no hay mensajes huerfanos (sin destino o sin respuesta)
+    - Que no hay loops de mensajes (A->B->C->A)
+
+    Detectar patrones anomalos:
+    - Agente que envia mas de 20 mensajes/minuto (posible loop)
+    - Mensaje sin ACK por mas de 120 segundos
+    - Canal con mas de 50 mensajes pendientes (congestion)
+
+    Publicar trace completo via WebSocket para visualizacion en dashboard.
+  expected_output: >
+    Reporte de trazabilidad de mensajes incluyendo:
+    - total_messages en el periodo
+    - messages_by_channel con conteo por stream
+    - orphan_messages sin ACK
+    - anomalies detectadas con severidad (warning, critical)
+    - message_flow_graph en formato Mermaid para visualizacion
+  agent: mission_control
+
+generate_alerts:
+  description: >
+    Analizar los datos de monitoreo de agentes y trazas de mensajes para
+    detectar y escalar problemas. Clasificar cada alerta segun severidad:
+
+    INFO: Cambios de estado normales, metricas dentro de rango.
+    WARNING: Agente idle por mas de 5 minutos, mensaje sin ACK por 60s,
+    cola con mas de 20 mensajes pendientes.
+    CRITICAL: Agente en error, mensaje sin ACK por 120s, posible loop
+    detectado, cola con mas de 50 mensajes.
+    EMERGENCY: Mas de 3 agentes en error simultaneo, sistema sin respuesta
+    por mas de 180s. Requiere intervencion humana inmediata.
+
+    Para cada alerta, registrar: timestamp, severidad, agente_afectado,
+    descripcion, accion_sugerida. Publicar via WebSocket y message_bus.
+    Las alertas EMERGENCY deben disparar notificacion al humano.
+  expected_output: >
+    Lista de alertas generadas con estructura:
+    - alert_id unico
+    - timestamp ISO8601
+    - severity (INFO, WARNING, CRITICAL, EMERGENCY)
+    - affected_agent o affected_resource
+    - description del problema detectado
+    - suggested_action con la accion recomendada
+    - escalated_to (dashboard, orchestrator, human) segun severidad
+  agent: mission_control

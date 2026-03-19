@@ -4,9 +4,11 @@ import StatusBadge from "../common/StatusBadge";
 
 interface Props {
   agents: Agent[];
+  onAgentClick?: (agentId: string) => void;
+  selectedAgentId?: string | null;
 }
 
-export default function PipelineView({ agents }: Props) {
+export default function PipelineView({ agents, onAgentClick, selectedAgentId }: Props) {
   const agentMap = Object.fromEntries(agents.map((a) => [a.agent_id, a]));
 
   return (
@@ -28,10 +30,16 @@ export default function PipelineView({ agents }: Props) {
               {layer.agents.map((agentId) => {
                 const agent = agentMap[agentId];
                 if (!agent) return null;
+                const isSelected = selectedAgentId === agentId;
                 return (
                   <div
                     key={agentId}
-                    className="flex items-center gap-2 rounded-lg border border-dashboard-border bg-dashboard-card px-3 py-2"
+                    className={`flex items-center gap-2 rounded-lg border px-3 py-2 transition-all ${
+                      isSelected
+                        ? "border-blue-500 bg-blue-500/10"
+                        : "border-dashboard-border bg-dashboard-card hover:border-blue-500/50"
+                    } ${onAgentClick ? "cursor-pointer" : ""}`}
+                    onClick={onAgentClick ? () => onAgentClick(agentId) : undefined}
                   >
                     <span className="text-xs text-white">{agent.agent_name}</span>
                     <StatusBadge status={agent.status} />

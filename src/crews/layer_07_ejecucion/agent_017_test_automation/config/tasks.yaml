@@ -1,0 +1,132 @@
+generate_tests:
+  description: >
+    Generar tests automatizados a partir de los Acceptance Criteria de
+    cada historia de usuario. Para cada historia US-NNN:
+
+    1. Leer todos los ACs de la historia (formato Given-When-Then)
+    2. Para cada AC, generar al menos 1 test case:
+       - Given → arrange (setup de datos y condiciones)
+       - When → act (ejecutar la accion)
+       - Then → assert (verificar el resultado esperado)
+    3. Generar tests en 3 niveles segun corresponda:
+       a. Unit tests:
+          - Testear logica de negocio en servicios
+          - Testear validaciones de DTOs
+          - Testear edge cases de las business rules
+          - Mock: repositorios, servicios externos
+       b. Integration tests:
+          - Testear endpoints de API (request → response)
+          - Verificar contratos del Solution Architect
+          - Testear con DB real (test database)
+          - No mockear la DB, si mockear servicios externos
+       c. E2E tests (Playwright):
+          - Testear flujos completos de usuario (UF-NNN)
+          - Verificar que pantallas se renderizan correctamente
+          - Testear interacciones: click, fill, navigate
+          - Verificar estados: loading, error, success
+    4. Agregar tests de edge cases:
+       - Input vacio o null
+       - Valores en limites (min, max)
+       - Caracteres especiales
+       - Concurrencia (si aplica)
+    5. Agregar tests negativos:
+       - Que pasa cuando el input es invalido
+       - Que pasa cuando el servicio externo falla
+       - Que pasa cuando no hay permisos
+
+    Fuente de verdad: ACs + contratos (NO el codigo implementado).
+  expected_output: >
+    Tests generados con:
+    - test_files: lista de archivos de test creados
+    - tests_per_ac: mapping de AC → test cases
+    - unit_tests: count y lista de unit tests
+    - integration_tests: count y lista de integration tests
+    - e2e_tests: count y lista de E2E tests
+    - edge_cases: tests de borde agregados
+    - negative_tests: tests negativos agregados
+    - total_test_count: numero total de tests generados
+  agent: test_automation
+
+run_regression:
+  description: >
+    Ejecutar la regression suite completa para verificar que ningun
+    cambio rompio funcionalidad existente. Proceso:
+
+    1. Ejecutar unit tests:
+       - Todos los tests unitarios del proyecto
+       - Timeout: 5 minutos
+       - Si alguno falla: registrar y continuar
+    2. Ejecutar integration tests:
+       - Todos los tests de integracion
+       - Con test database limpia (seed → test → teardown)
+       - Timeout: 10 minutos
+       - Si alguno falla: registrar y continuar
+    3. Ejecutar E2E tests con Playwright:
+       - Todos los tests E2E
+       - Browsers: Chromium (minimo), Firefox y WebKit (si configurados)
+       - Timeout: 15 minutos
+       - Capturar screenshots en fallos
+       - Capturar traces para debugging
+    4. Compilar resultados:
+       - Tests pasados vs fallados por nivel
+       - Tests nuevos que fallaron (regresion detectada?)
+       - Tests que dejaron de fallar (bug arreglado?)
+       - Tiempo total de ejecucion
+    5. Veredicto:
+       - Si TODOS pasan: PASS → puede deployearse
+       - Si alguno falla: FAIL → bloquear deploy, notificar
+
+    Ejecutar antes de cada merge a main y despues de cada delivery
+    del Code Generator.
+  expected_output: >
+    Resultados de regression con:
+    - verdict: PASS | FAIL
+    - unit_tests: {total, passed, failed, skipped, duration}
+    - integration_tests: {total, passed, failed, skipped, duration}
+    - e2e_tests: {total, passed, failed, skipped, duration}
+    - failures: lista detallada de tests fallados con error message
+    - regressions: tests que antes pasaban y ahora fallan
+    - fixes: tests que antes fallaban y ahora pasan
+    - screenshots: paths de screenshots de fallos E2E
+    - total_duration: tiempo total de ejecucion
+  agent: test_automation
+
+report_coverage:
+  description: >
+    Generar reporte de cobertura de tests y calidad de QA. Incluir:
+
+    1. Cobertura de codigo:
+       - Line coverage por modulo
+       - Branch coverage por modulo
+       - Function coverage por modulo
+       - Archivos sin cobertura
+    2. Cobertura de ACs:
+       - ACs totales en el sprint
+       - ACs cubiertos por al menos un test
+       - ACs sin tests (gap de cobertura)
+    3. Cobertura de contratos:
+       - Endpoints de API con tests vs sin tests
+       - Interfaces de servicio testeadas vs sin testear
+    4. Calidad de tests:
+       - Tests que dependen de orden (flaky potential)
+       - Tests con timeouts excesivos
+       - Tests sin assertions claras
+    5. Tendencia:
+       - Cobertura vs sprint anterior
+       - Tests agregados vs eliminados
+       - Flaky tests detectados
+
+    Publicar reporte al dashboard via message bus.
+    Si coverage < 80%, notificar al Code Generator y PM.
+  expected_output: >
+    Reporte de coverage con:
+    - line_coverage: porcentaje global y por modulo
+    - branch_coverage: porcentaje global y por modulo
+    - ac_coverage: ACs cubiertos / ACs totales
+    - contract_coverage: endpoints testeados / endpoints totales
+    - uncovered_files: archivos sin cobertura
+    - uncovered_acs: ACs sin tests
+    - quality_issues: tests con problemas detectados
+    - trend: comparacion vs sprint anterior
+    - recommendations: acciones para mejorar cobertura
+  agent: test_automation

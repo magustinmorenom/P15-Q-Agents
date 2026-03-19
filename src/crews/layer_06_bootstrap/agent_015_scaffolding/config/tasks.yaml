@@ -1,0 +1,115 @@
+bootstrap_project:
+  description: >
+    Generar la estructura completa del proyecto desde las directivas del CTO
+    y el mapa de modulos del Solution Architect. Crear:
+
+    1. Estructura de directorios:
+       - src/ con subdirectorios por modulo (segun Solution Architect)
+       - tests/ con estructura mirror de src/
+       - docs/ para documentacion tecnica
+       - scripts/ para utilidades de desarrollo
+       - .github/workflows/ para CI/CD
+       - docker/ para Dockerfiles y configs
+    2. Archivos de configuracion:
+       - Package manager: package.json, pyproject.toml, o equivalente
+       - Linters: ESLint, Prettier, Ruff, etc. segun stack
+       - TypeScript: tsconfig.json si aplica
+       - Testing: jest.config, pytest.ini, playwright.config
+       - Docker: Dockerfile, docker-compose.yml, .dockerignore
+       - Git: .gitignore, .gitattributes
+       - Pre-commit: .pre-commit-config.yaml
+       - Environment: .env.example con todas las variables necesarias
+    3. Archivos base:
+       - README.md con instrucciones de setup
+       - CONTRIBUTING.md con convenciones
+       - Punto de entrada de la aplicacion (main.py, index.ts, etc.)
+    4. Inicializar git con commit inicial
+
+    Leer directivas del CTO desde context manager.
+    Leer mapa de modulos del Solution Architect desde context manager.
+  expected_output: >
+    Proyecto bootstrap completo con:
+    - directory_tree: arbol completo de directorios y archivos creados
+    - config_files: lista de archivos de configuracion generados
+    - docker_setup: Dockerfile + docker-compose verificados
+    - git_init: repositorio inicializado con commit inicial
+    - setup_instructions: pasos para que un Code Generator empiece
+    - validation: resultado de verificacion (build, lint, tests vacios pasan)
+  agent: scaffolding
+
+scaffold_module:
+  description: >
+    Crear la estructura de un nuevo modulo dentro del proyecto existente.
+    Se ejecuta on-demand cuando el Solution Architect define un nuevo
+    componente. Para cada modulo:
+
+    1. Crear estructura de directorios:
+       - src/{module_name}/ con subcarpetas estandar:
+         - models/ para modelos de datos
+         - services/ para logica de negocio
+         - controllers/ o routes/ para endpoints
+         - repositories/ para acceso a datos
+         - dto/ para data transfer objects
+         - utils/ para utilidades del modulo
+       - tests/{module_name}/ con estructura mirror
+    2. Crear archivos base:
+       - index.ts o __init__.py (punto de entrada del modulo)
+       - Interfaces/types del contrato del Solution Architect
+       - Test file placeholder con primer test trivial
+    3. Registrar modulo:
+       - Agregar al registry de modulos
+       - Actualizar imports centrales si aplica
+       - Actualizar docker-compose si necesita servicio propio
+    4. Verificar:
+       - El proyecto sigue compilando/linting sin errores
+       - Tests existentes siguen pasando
+
+    Leer spec del modulo desde context manager o message bus.
+  expected_output: >
+    Modulo scaffoldeado con:
+    - module_name: nombre del modulo creado
+    - directory_tree: estructura de directorios del modulo
+    - files_created: lista de archivos generados
+    - contracts_implemented: interfaces/types del contrato
+    - test_placeholder: archivo de test base creado
+    - validation: lint + build pasan con el nuevo modulo
+  agent: scaffolding
+
+setup_cicd:
+  description: >
+    Configurar pipelines de CI/CD en GitHub Actions para el proyecto.
+    Crear workflows para:
+
+    1. CI Pipeline (on push/PR):
+       - Checkout y setup de dependencias (con cache)
+       - Lint: ejecutar linters configurados
+       - Type check: verificar tipos si aplica (TypeScript, mypy)
+       - Unit tests: ejecutar tests unitarios con coverage
+       - Integration tests: ejecutar tests de integracion
+       - Build: verificar que el proyecto compila/builda
+       - Coverage report: publicar como comment en PR
+    2. CD Pipeline (on merge to main):
+       - Build de imagenes Docker
+       - Push a registry (ECR, GCR, DockerHub)
+       - Deploy a staging automatico
+       - Smoke tests en staging
+       - Deploy a production (manual gate)
+    3. Quality Gates:
+       - Coverage minimo: 80%
+       - Zero errores de lint
+       - Zero vulnerabilidades criticas (security scan)
+       - Build exitoso
+    4. Archivos adicionales:
+       - dependabot.yml para actualizaciones automaticas
+       - codeowners para review automatico
+
+    Leer configuracion de deploy del CTO desde context manager.
+  expected_output: >
+    CI/CD configurado con:
+    - workflows_created: lista de archivos de workflow
+    - ci_pipeline: pasos del pipeline de CI
+    - cd_pipeline: pasos del pipeline de CD
+    - quality_gates: gates configurados con umbrales
+    - secrets_required: lista de secrets necesarios en GitHub
+    - validation: workflow syntax verificada
+  agent: scaffolding

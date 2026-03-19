@@ -1,0 +1,91 @@
+audit_pr:
+  description: >
+    Validar un Pull Request contra las reglas de arquitectura del proyecto.
+    Para cada PR, verificar:
+
+    1. ESTRUCTURA: Archivos estan en la ubicacion correcta segun scaffolding
+       definido (ej: controllers en src/controllers/, services en src/services/)
+    2. ADRs: Codigo respeta decisiones arquitectonicas vigentes
+       (ej: si ADR dice "usar PostgreSQL", no usar MongoDB)
+    3. CONTRATOS: Interfaces entre modulos respetan contratos definidos
+       (ej: API endpoints siguen el schema OpenAPI aprobado)
+    4. BOUNDED CONTEXTS: No hay imports cruzados entre bounded contexts
+       que no esten autorizados en el dependency map
+    5. PATRONES: Se usan los patrones aprobados (ej: Repository para data
+       access, no queries directas en controllers)
+    6. NAMING: Convenciones de naming seguidas (archivos, clases, metodos)
+
+    Obtener SAD y ADRs vigentes via context_manager. Obtener diff del PR
+    via git_tool. Analizar cada archivo cambiado contra las reglas.
+
+    Si alguna regla se viola: BLOQUEAR el PR y reportar violaciones.
+    Si todo cumple: APROBAR y reportar compliance.
+  expected_output: >
+    Reporte de auditoria de PR con:
+    - pr_id y branch name
+    - status: APPROVED o BLOCKED
+    - Checklist de cada regla con PASS/FAIL y detalle
+    - Si BLOCKED: lista de violaciones con archivo, linea, regla violada
+    - Sugerencias de correccion para cada violacion
+    - ADRs relevantes referenciados
+  agent: architecture_governance
+
+enforce_boundaries:
+  description: >
+    Verificar que los bounded contexts del proyecto mantengan sus fronteras.
+    Analizar imports y dependencias entre modulos para detectar:
+
+    1. IMPORTS ILEGALES: modulo A importa directamente de modulo B cuando
+       no esta autorizado en el dependency map
+    2. SHARED KERNEL violations: acceso a shared kernel por caminos no
+       autorizados
+    3. ANTI-CORRUPTION LAYER bypass: comunicacion directa entre bounded
+       contexts sin pasar por la capa anti-corrupcion definida
+    4. CIRCULAR DEPENDENCIES: A depende de B que depende de A
+    5. LAYER VIOLATIONS: capa superior importa de capa inferior saltando
+       capas intermedias (ej: controller importa de repository directamente)
+
+    Obtener dependency map aprobado via context_manager. Escanear imports
+    en todo el codebase con directory_read y file_read.
+
+    Generar reporte de violaciones y publicar via message_bus.
+    Violaciones criticas (circular dependencies) generan bloqueo.
+  expected_output: >
+    Reporte de fronteras con:
+    - Total de modulos analizados
+    - Total de dependencias encontradas
+    - Dependencias autorizadas vs no autorizadas
+    - Lista de violaciones con: modulo origen, modulo destino, tipo de violacion
+    - Grafo de dependencias en formato Mermaid
+    - Recomendaciones para resolver violaciones
+  agent: architecture_governance
+
+audit_dependencies:
+  description: >
+    Escanear dependencias del proyecto (packages, libraries, frameworks)
+    para verificar que:
+
+    1. APROBADAS: Solo se usan dependencias aprobadas en el technology radar
+       del proyecto
+    2. VERSIONADAS: Versiones estan pinneadas (no usar "latest" o "^")
+    3. LICENCIAS: Licencias son compatibles con el proyecto (MIT, Apache 2.0
+       permitidas; GPL no permitida sin aprobacion explicita)
+    4. SEGURIDAD: No hay CVEs conocidos en las versiones usadas
+    5. DUPLICADAS: No hay multiples libraries para el mismo proposito
+       (ej: axios + fetch + got para HTTP)
+    6. ACTUALIZADAS: Dependencias no estan mas de 2 major versions atrasadas
+
+    Leer archivos de dependencias (package.json, requirements.txt, Pipfile,
+    pyproject.toml) con file_read. Consultar technology radar via context_manager.
+
+    Reportar dependencias no aprobadas o problematicas via message_bus.
+  expected_output: >
+    Reporte de dependencias con:
+    - Total de dependencias directas e indirectas
+    - Lista de dependencias no aprobadas (requieren revision)
+    - Lista de dependencias con CVEs conocidos
+    - Lista de dependencias con licencias incompatibles
+    - Lista de dependencias duplicadas (mismo proposito)
+    - Dependencias desactualizadas con version actual vs disponible
+    - Recomendaciones de accion por cada item
+  agent: architecture_governance

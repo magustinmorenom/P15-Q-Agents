@@ -1,0 +1,130 @@
+prepare_context:
+  description: >
+    Leer y compilar todo el contexto relevante antes de implementar una
+    historia de usuario. Este paso es OBLIGATORIO — no se escribe codigo
+    sin contexto completo. Recopilar:
+
+    1. Historia de usuario (US-NNN):
+       - Descripcion completa: Como [rol], quiero [accion], para [beneficio]
+       - Acceptance Criteria: todos los Given-When-Then
+       - Prioridad y complejidad estimada
+    2. Business Rules vinculadas (BR-NNN):
+       - Reglas de negocio que aplican a esta historia
+       - Restricciones y validaciones requeridas
+    3. Use Cases vinculados (UC-NNN):
+       - Flujo principal y alternativos
+       - Precondiciones y postcondiciones
+    4. Wireframes (WF-NNN):
+       - Layout y estructura de cada pantalla afectada
+       - Elementos de UI con interacciones
+    5. Design Specs (CS-NNN):
+       - Componentes a usar con variantes y tokens
+       - Estados visuales de cada componente
+    6. Contratos del Solution Architect:
+       - Interfaces de servicio y repositorio
+       - Endpoints de API con request/response types
+       - Schema de base de datos
+    7. Codigo existente:
+       - Modulos ya implementados que se van a tocar
+       - Tests existentes que no deben romperse
+       - Patrones usados en el proyecto
+
+    Compilar todo en un "context brief" antes de proceder.
+  expected_output: >
+    Context brief con:
+    - story: US-NNN con ACs completos
+    - business_rules: lista de BR-NNN aplicables
+    - use_cases: lista de UC-NNN con flujos
+    - wireframes: lista de WF-NNN afectados
+    - design_specs: lista de CS-NNN a implementar
+    - contracts: interfaces y API specs
+    - existing_code: modulos y archivos a modificar
+    - dependencies: librerias necesarias
+    - risks: areas ambiguas o que requieren clarificacion
+    - implementation_plan: orden de pasos para implementar
+  agent: code_generator
+
+implement_story:
+  description: >
+    Implementar la historia de usuario fullstack siguiendo el context
+    brief preparado. Proceso de implementacion:
+
+    1. Backend:
+       a. Crear/modificar modelos de datos segun schema del SA
+       b. Implementar repositorio siguiendo interfaz del contrato
+       c. Implementar servicio con logica de negocio de las BR
+       d. Implementar controller/route con endpoints del contrato
+       e. Crear migracion de DB si hay cambios de schema
+       f. Agregar validaciones segun ACs y BRs
+    2. Frontend:
+       a. Implementar componentes segun CS-NNN del UI Agent
+       b. Aplicar tokens del design system (NO hardcodear valores)
+       c. Implementar estados de componentes (hover, focus, disabled, error)
+       d. Implementar layout segun WF-NNN del UX Agent
+       e. Conectar con API backend (fetch/axios/SWR)
+       f. Manejar estados: loading, error, empty, success
+    3. Tests unitarios:
+       a. Test por cada AC (Given-When-Then → test case)
+       b. Test de validaciones de negocio
+       c. Test de edge cases mencionados en BRs
+    4. Verificacion:
+       a. Lint: cero errores
+       b. Type check: cero errores
+       c. Tests: todos pasan
+       d. Build: compila sin errores
+
+    Escribir codigo limpio, con nombres descriptivos, comentarios donde
+    la logica no es obvia, y adherirse a los patrones del proyecto.
+  expected_output: >
+    Implementacion completa con:
+    - files_created: lista de archivos nuevos con ruta
+    - files_modified: lista de archivos modificados con diff summary
+    - backend_changes: modelos, servicios, controllers, migraciones
+    - frontend_changes: componentes, paginas, estilos
+    - tests_created: tests unitarios con ACs cubiertos
+    - lint_result: PASS con zero errors
+    - type_check_result: PASS con zero errors
+    - test_result: PASS con cobertura de ACs
+    - build_result: PASS
+  agent: code_generator
+
+create_pr:
+  description: >
+    Crear un Pull Request con todos los cambios implementados para
+    que el Code Reviewer los revise. El PR debe ser completo y
+    auto-documentado:
+
+    1. Crear branch con nombre descriptivo:
+       - feature/US-NNN-descripcion-corta
+       - fix/US-NNN-descripcion-corta
+    2. Commit(s) atomicos con mensajes descriptivos:
+       - feat(modulo): descripcion del cambio
+       - Seguir Conventional Commits
+    3. PR description completa:
+       - Titulo: "feat(modulo): implementar US-NNN titulo"
+       - Descripcion con:
+         a. Resumen del cambio
+         b. Historia implementada (link a US-NNN)
+         c. ACs cubiertos (checklist)
+         d. Artefactos referenciados (BR, UC, WF, CS)
+         e. Screenshots si hay cambios visuales
+         f. Notas para el reviewer
+    4. Self-review:
+       - Verificar que no hay codigo comentado innecesario
+       - Verificar que no hay console.log/print de debug
+       - Verificar que no hay secrets hardcodeados
+       - Verificar que .gitignore cubre archivos generados
+
+    Publicar via message bus al Code Reviewer para que inicie review.
+  expected_output: >
+    Pull Request creado con:
+    - branch_name: nombre de la branch
+    - pr_title: titulo del PR
+    - pr_description: descripcion completa con checklist
+    - commits: lista de commits con mensajes
+    - files_changed: numero de archivos cambiados
+    - lines_added: lineas agregadas
+    - lines_removed: lineas eliminadas
+    - self_review_checklist: checklist de auto-review completado
+    - reviewer_notified: confirmacion de notificacion al Code Reviewer
+  agent: code_generator

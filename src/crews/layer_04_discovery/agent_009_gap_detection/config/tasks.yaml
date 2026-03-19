@@ -1,0 +1,97 @@
+analyze_gaps:
+  description: >
+    Analizar los artefactos de requerimientos de un modulo para encontrar
+    requisitos faltantes y edge cases no cubiertos. Para cada artefacto:
+
+    1. Leer historias de usuario del modulo via context_manager_api
+    2. Leer reglas de negocio del modulo
+    3. Leer casos de uso del modulo
+    4. Para cada historia de usuario, verificar:
+       - Tiene criterios de aceptacion? (si no, es un gap)
+       - El caso de error esta cubierto?
+       - Los edge cases estan documentados?
+       - Los datos requeridos estan especificados?
+    5. Para cada regla de negocio, verificar:
+       - Tiene caso SINO? (si no, es un gap)
+       - Las excepciones estan documentadas?
+       - Los valores limite estan definidos?
+    6. Para cada caso de uso, verificar:
+       - Tiene camino alternativo?
+       - Tiene al menos 1 excepcion?
+       - Las precondiciones son completas?
+
+    Documentar cada gap encontrado con: ubicacion, tipo, severidad,
+    y pregunta sugerida para resolverlo.
+  expected_output: >
+    Reporte de gaps con estructura:
+    - modulo analizado
+    - total de artefactos revisados
+    - gaps encontrados: array de {gap_id, location, type, severity,
+      description, suggested_question}
+    - coverage_score: porcentaje de artefactos sin gaps
+    - critical_gaps: gaps que bloquean paso a desarrollo
+    - guardado en context/modules/{modulo}/gaps/
+  agent: gap_detector
+
+cross_reference:
+  description: >
+    Verificar la trazabilidad entre artefactos de requerimientos.
+    Cada artefacto debe estar conectado con sus fuentes y dependientes:
+
+    1. Historia de usuario -> Sesion de relevamiento (origen)
+    2. Historia de usuario -> Criterios de aceptacion (validacion)
+    3. Historia de usuario -> Casos de uso (detalle)
+    4. Regla de negocio -> Sesion de relevamiento (origen)
+    5. Regla de negocio -> Historias de usuario (donde se aplica)
+    6. Caso de uso -> Historias de usuario (que implementa)
+
+    Para cada enlace faltante, generar un gap de tipo "trazabilidad".
+    Buscar historias huerfanas (sin sesion), reglas sin historia, y
+    criterios sin historia.
+
+    Usar vector_search para buscar artefactos relacionados semanticamente
+    que podrian estar mal vinculados.
+  expected_output: >
+    Reporte de trazabilidad con:
+    - Matriz de trazabilidad: {artifact_type, artifact_id, linked_to}
+    - orphan_artifacts: artefactos sin enlaces (huerfanos)
+    - missing_links: enlaces esperados pero faltantes
+    - semantic_matches: artefactos que parecen relacionados pero no estan
+      vinculados (detectados por busqueda semantica)
+    - recommendations: acciones para cerrar brechas de trazabilidad
+  agent: gap_detector
+
+detect_contradictions:
+  description: >
+    Buscar contradicciones entre documentos de requerimientos. Una
+    contradiccion ocurre cuando dos artefactos dicen cosas incompatibles:
+
+    1. Regla A dice "campo email es obligatorio" pero Historia B dice
+       "login con telefono (sin email)"
+    2. Caso de uso dice "maximo 3 intentos" pero Regla dice "maximo 5"
+    3. Historia dice "solo admin puede eliminar" pero Caso de uso muestra
+       a usuario normal eliminando
+    4. Criterio de aceptacion contradice regla de negocio
+
+    Proceso de deteccion:
+    1. Leer todos los artefactos del modulo
+    2. Extraer "afirmaciones" de cada artefacto (hechos declarados)
+    3. Comparar afirmaciones buscando incompatibilidades
+    4. Para afirmaciones numericas: detectar valores diferentes para
+       el mismo concepto (ej: "timeout 30s" vs "timeout 60s")
+    5. Para afirmaciones logicas: detectar condiciones contradictorias
+
+    Cada contradiccion se documenta con los dos artefactos en conflicto,
+    la naturaleza de la contradiccion, y sugerencia de resolucion.
+  expected_output: >
+    Reporte de contradicciones con:
+    - contradictions: array de {
+        contradiction_id, artifact_a, artifact_b,
+        claim_a, claim_b, nature, severity,
+        suggested_resolution
+      }
+    - potential_conflicts: posibles contradicciones que requieren
+      verificacion humana (confianza < 80%)
+    - consistency_score: porcentaje de artefactos sin contradicciones
+    - critical_contradictions: las que bloquean desarrollo
+  agent: gap_detector

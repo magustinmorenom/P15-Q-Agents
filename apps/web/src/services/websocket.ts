@@ -1,38 +1,63 @@
 const WS_URL = import.meta.env.VITE_WS_URL || "ws://localhost:8000/ws/dashboard";
 
-export type WSEventType = "agent_update" | "alert" | "message_trace" | "pipeline_status";
+export type WSEventType = "agent_update" | "alert" | "message_trace" | "pipeline_status" | "pipeline_chat" | "agent_log" | "agent_detail";
 
 export interface WSMessage {
   type: WSEventType;
   data: Record<string, unknown>;
 }
 
+export interface WebSocketHandle {
+  close: () => void;
+}
+
 export function createWebSocket(
   onMessage: (msg: WSMessage) => void,
   onError?: (err: Event) => void
-): WebSocket {
-  const ws = new WebSocket(WS_URL);
+): WebSocketHandle {
+  let disposed = false;
+  let ws: WebSocket | null = null;
+  let reconnectTimeout: ReturnType<typeof setTimeout> | null = null;
+  let attempt = 0;
 
-  ws.onmessage = (event) => {
-    try {
-      const msg = JSON.parse(event.data) as WSMessage;
-      onMessage(msg);
-    } catch {
-      console.error("Failed to parse WebSocket message:", event.data);
-    }
+  function connect() {
+    if (disposed) return;
+
+    ws = new WebSocket(WS_URL);
+
+    ws.onopen = () => {
+      attempt = 0;
+    };
+
+    ws.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data) as WSMessage;
+        onMessage(msg);
+      } catch {
+        console.error("Failed to parse WebSocket message:", event.data);
+      }
+    };
+
+    ws.onerror = (err) => {
+      onError?.(err);
+    };
+
+    ws.onclose = () => {
+      if (disposed) return;
+      // Exponential backoff: 3s, 6s, 12s, max 30s
+      const delay = Math.min(3000 * Math.pow(2, attempt), 30000);
+      attempt++;
+      reconnectTimeout = setTimeout(connect, delay);
+    };
+  }
+
+  connect();
+
+  return {
+    close() {
+      disposed = true;
+      if (reconnectTimeout) clearTimeout(reconnectTimeout);
+      ws?.close();
+    },
   };
-
-  ws.onerror = (err) => {
-    console.error("WebSocket error:", err);
-    onError?.(err);
-  };
-
-  ws.onclose = () => {
-    // Auto-reconnect after 3 seconds
-    setTimeout(() => {
-      createWebSocket(onMessage, onError);
-    }, 3000);
-  };
-
-  return ws;
 }

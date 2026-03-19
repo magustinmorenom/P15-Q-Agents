@@ -1,0 +1,107 @@
+measure_drift:
+  description: >
+    Comparar el plan del proyecto contra la realidad actual en 5 dimensiones.
+    Para cada dimension, calcular el porcentaje de desvio y su direccion.
+
+    DIMENSION 1 - SCOPE:
+    - User stories planificadas vs completadas vs en progreso
+    - Features comprometidas vs entregadas
+    - Story points planificados vs quemados
+    - Porcentaje de scope completado vs esperado a esta fecha
+
+    DIMENSION 2 - TIMELINE:
+    - Fechas de milestones planificadas vs reales
+    - Velocidad de sprint actual vs planificada
+    - Dias de atraso acumulado
+    - Proyeccion de fecha de entrega actual vs comprometida
+
+    DIMENSION 3 - ARQUITECTURA:
+    - ADRs vigentes vs violados
+    - Bounded contexts definidos vs implementados
+    - Contratos definidos vs implementados
+    - Score de governance actual
+
+    DIMENSION 4 - STACK:
+    - Tecnologias aprobadas vs usadas
+    - Dependencias nuevas no planificadas
+    - Versiones desactualizadas
+
+    DIMENSION 5 - EQUIPO/AGENTES:
+    - Agentes planificados vs activos
+    - Skills definidas vs implementadas
+    - Tasa de error por agente vs baseline
+
+    Obtener plan original y estado actual via context_manager.
+    Calcular metricas con metrics_calculator.
+  expected_output: >
+    Reporte de drift con:
+    - Score por dimension (0-100, donde 100 = sin desvio)
+    - Score overall ponderado
+    - Para cada dimension: valor planificado, valor actual, % desvio, direccion
+    - Semaforo: GREEN (desvio <10%), YELLOW (10-25%), RED (>25%)
+    - Grafico de tendencia de drift por sprint
+    - Proyecciones: si el drift continua, donde estaremos al final
+  agent: drift_audit
+
+detect_scope_creep:
+  description: >
+    Identificar senales de scope creep en el proyecto. Analizar cambios en
+    backlog, nuevos requerimientos, y tareas no planificadas para determinar
+    si el scope esta creciendo sin control.
+
+    Senales a detectar:
+    1. User stories agregadas despues del sprint planning
+    2. Tasks creadas que no mapean a ninguna user story planificada
+    3. Features "small additions" que acumulan esfuerzo significativo
+    4. Cambios en criterios de aceptacion post-aprobacion
+    5. Requerimientos "urgentes" que desplazan trabajo planificado
+    6. Bounded contexts nuevos no contemplados en el plan original
+
+    Para cada senal detectada, cuantificar impacto en:
+    - Story points adicionales
+    - Dias de atraso estimados
+    - Recursos desviados de su plan original
+
+    Consultar backlog y plan original via context_manager.
+    Comparar con snapshot del sprint planning.
+  expected_output: >
+    Reporte de scope creep con:
+    - Cantidad de items agregados post-planning
+    - Story points adicionales no planificados
+    - Porcentaje de scope creep acumulado
+    - Top 5 areas con mayor creep
+    - Impacto estimado en timeline
+    - Recomendaciones: aceptar, renegociar, o rechazar cada adicion
+    - Trend: scope creep acelerando o desacelerando
+  agent: drift_audit
+
+validate_decisions:
+  description: >
+    Verificar si las decisiones tomadas (ADRs, prioridades, stack choices)
+    siguen siendo validas dado el estado actual del proyecto. Una decision
+    puede volverse invalida por:
+
+    1. CONTEXTO CAMBIADO: Las condiciones que motivaron la decision ya no
+       aplican (ej: se eligio tech X por costo, pero ahora el costo cambio)
+    2. EVIDENCIA NUEVA: Datos de ejecucion muestran que la decision no fue
+       optima (ej: se eligio DB X por performance, pero benchmarks reales
+       muestran que no cumple)
+    3. DEPENDENCIA ROTA: Una decision dependia de otra que fue revertida
+    4. OBSOLESCENCIA: La tecnologia o enfoque elegido fue deprecado
+    5. CONFLICTO: Dos decisiones vigentes se contradicen entre si
+
+    Para cada decision cuestionada, NO REVERTIR — solo recomendar revision
+    con evidencia. Las decisiones las cambia el Architect Agent.
+
+    Obtener ADRs y decisiones via context_manager. Obtener metricas de
+    ejecucion via metrics_calculator.
+  expected_output: >
+    Reporte de validez de decisiones con:
+    - Total de decisiones evaluadas
+    - Decisiones confirmadas como validas
+    - Decisiones cuestionadas con evidencia
+    - Para cada cuestionamiento: decision, razon original, evidencia nueva,
+      impacto de mantenerla vs cambiarla
+    - Prioridad de revision (urgente, proxima revision, informativo)
+    - Recomendacion de accion para Architect Agent
+  agent: drift_audit

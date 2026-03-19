@@ -1,0 +1,68 @@
+evaluate_technology:
+  description: >
+    Evaluar tecnologias candidatas para un componente del stack. Para cada
+    evaluacion:
+
+    1. Recibir el componente a evaluar (ej: "ORM para Python", "Message Queue")
+    2. Identificar opciones viables: minimo 2, maximo 4
+    3. Para cada opcion, investigar via web_search:
+       - Version actual y fecha de release
+       - Licencia
+       - GitHub stars, contributors, issues abiertos
+       - Ultima release y frecuencia de releases
+       - Documentacion oficial (completitud)
+    4. Evaluar cada opcion contra criterios ponderados:
+       - Madurez (peso variable)
+       - Performance (peso variable)
+       - Ecosistema (peso variable)
+       - Curva de aprendizaje (peso variable)
+       - Costo (peso variable)
+       - Seguridad (peso variable)
+    5. Producir tabla comparativa con scores
+
+    IMPORTANTE: NO incluir recomendacion. Solo datos y scores.
+    Si un dato no es verificable, marcarlo como "N/D" (no disponible).
+  expected_output: >
+    Documento de evaluacion con:
+    - Componente evaluado y contexto
+    - Opciones identificadas con descripcion breve
+    - Tabla comparativa: opciones x criterios ponderados con scores 1-10
+    - Datos crudos por opcion (version, stars, contributors, etc.)
+    - Notas sobre datos no disponibles (marcados N/D)
+    - SIN RECOMENDACION — solo datos para que el CTO decida
+    - Guardado en context/evaluations/EVAL-NNN.md
+  agent: technology_evaluator
+
+research_benchmarks:
+  description: >
+    Investigar benchmarks y datos de ecosistema para las tecnologias
+    en evaluacion. Para cada tecnologia:
+
+    1. Buscar benchmarks publicados en fuentes confiables:
+       - TechEmpower (web frameworks)
+       - DB-Engines (databases)
+       - Publicaciones academicas
+       - Blogs tecnicos de empresas reconocidas
+       - Repositorios de benchmarks en GitHub
+    2. Verificar la fecha del benchmark (no usar benchmarks > 12 meses)
+    3. Verificar las condiciones del benchmark (hardware, config, version)
+    4. Si no hay benchmark confiable, declarar explicitamente:
+       "No se encontro benchmark confiable para [criterio]. Se recomienda
+       realizar benchmark propio antes de decidir."
+    5. Analizar ecosistema:
+       - Cantidad de paquetes/plugins en el registry oficial
+       - Preguntas en Stack Overflow (volumen y tasa de respuesta)
+       - Empresas conocidas que usan la tecnologia
+       - Tendencia de adopcion (Google Trends, npm trends, etc.)
+
+    Usar web_search para cada investigacion. Documentar fuente de cada dato.
+  expected_output: >
+    Reporte de benchmarks con:
+    - Por tecnologia:
+      - Benchmarks encontrados con fuente, fecha, y condiciones
+      - Resultados numericos del benchmark
+      - Datos de ecosistema: packages, SO questions, enterprise adopters
+      - Tendencia de adopcion
+    - Datos no encontrados marcados como "N/D — benchmark propio requerido"
+    - Todas las fuentes citadas con URL y fecha de acceso
+  agent: technology_evaluator

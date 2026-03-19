@@ -1,0 +1,81 @@
+make_architecture_decisions:
+  description: >
+    Documentar decisiones tecnicas en formato ADR (Architecture Decision
+    Record). Cada ADR debe incluir:
+
+    1. Titulo: Formato "ADR-NNN: [Decision concisa]"
+    2. Estado: proposed, accepted, deprecated, superseded
+    3. Contexto: Por que se necesita esta decision
+    4. Opciones evaluadas: Minimo 2, maximo 4
+    5. Criterios de evaluacion ponderados:
+       - Performance (peso segun caso)
+       - Mantenibilidad
+       - Ecosistema/Comunidad
+       - Curva de aprendizaje
+       - Costo (licencias, infra)
+       - Seguridad
+    6. Decision: La opcion elegida con score final
+    7. Consecuencias: Positivas, negativas, riesgos aceptados
+
+    Guardar cada ADR via file_writer en context/decisions/ADR-NNN.md.
+    Publicar via message_bus a todos los agentes afectados.
+  expected_output: >
+    ADR completo en formato Markdown con:
+    - Header: ADR ID, titulo, fecha, estado
+    - Contexto explicando el problema a resolver
+    - Tabla de evaluacion: opciones x criterios ponderados
+    - Decision con justificacion
+    - Consecuencias documentadas (positivas y negativas)
+    - Lista de agentes/componentes afectados
+  agent: cto_architect
+
+define_standards:
+  description: >
+    Establecer y documentar los estandares de codificacion y scaffolding
+    para toda la fabrica. Los estandares cubren:
+
+    1. Estructura de directorios: Convencion para cada tipo de componente
+    2. Naming conventions: Variables, funciones, clases, archivos
+    3. Patrones obligatorios: Repository pattern, CQRS, event-driven, etc.
+    4. Patrones prohibidos: God objects, circular deps, magic numbers
+    5. Testing standards: Coverage minimo, tipos de test, naming de tests
+    6. Documentation standards: Docstrings, README, API docs
+    7. Error handling: Patron estandar de manejo de errores
+    8. Logging: Niveles, formato, que loguear, que NO loguear
+
+    Cada estandar debe tener: descripcion, ejemplo correcto, ejemplo
+    incorrecto, y excepcion (si aplica). Guardar en context/standards/.
+  expected_output: >
+    Documento de estandares en formato Markdown con:
+    - Seccion por categoria (naming, patterns, testing, etc.)
+    - Cada estandar con: descripcion, rationale, ejemplo DO, ejemplo DONT
+    - Excepciones documentadas con justificacion
+    - Version del documento y fecha de revision
+    - Lista de agentes que deben cumplir cada estandar
+  agent: cto_architect
+
+evaluate_stack:
+  description: >
+    Evaluar y aprobar las tecnologias del stack del proyecto. Para cada
+    componente del stack:
+
+    1. Revisar la evaluacion del Technology Evaluator (agent_007) si existe
+    2. Si no existe evaluacion, solicitar una via message_bus
+    3. Evaluar cada opcion contra los criterios del proyecto:
+       - Compatibilidad con el stack existente
+       - Madurez y estabilidad (version >= 1.0, >2 years, active maintainers)
+       - Rendimiento en benchmarks confiables
+       - Ecosistema: plugins, integraciones, community
+       - Licencia: compatible con el proyecto
+    4. Tomar decision y documentar en ADR
+    5. Si la tecnologia ya esta aprobada, verificar que no cambio su status
+
+    Usar web_search para verificar status actual de tecnologias.
+  expected_output: >
+    Stack aprobado con estructura:
+    - Por componente: {nombre, version, licencia, status (approved/under_review/rejected)}
+    - ADR asociado a cada decision de stack
+    - Matriz de compatibilidad entre componentes
+    - Riesgos tecnicos identificados por componente
+    - Proxima fecha de revision del stack
+  agent: cto_architect

@@ -4,9 +4,11 @@ import { LAYERS } from "../../types/pipeline";
 
 interface Props {
   agents: Agent[];
+  onAgentClick?: (agentId: string) => void;
+  selectedAgentId?: string | null;
 }
 
-export default function AgentGrid({ agents }: Props) {
+export default function AgentGrid({ agents, onAgentClick, selectedAgentId }: Props) {
   const agentMap = Object.fromEntries(agents.map((a) => [a.agent_id, a]));
 
   return (
@@ -21,7 +23,12 @@ export default function AgentGrid({ agents }: Props) {
             {layer.agents.map((agentId) => {
               const agent = agentMap[agentId];
               return agent ? (
-                <AgentCard key={agentId} agent={agent} />
+                <AgentCard
+                  key={agentId}
+                  agent={agent}
+                  onClick={onAgentClick}
+                  selected={selectedAgentId === agentId}
+                />
               ) : (
                 <div key={agentId} className="rounded-lg border border-dashed border-dashboard-border p-4 text-center text-xs text-dashboard-muted">
                   {agentId} — loading...

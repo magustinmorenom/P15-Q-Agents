@@ -1,0 +1,84 @@
+define_bounded_contexts:
+  description: >
+    Identificar y documentar los bounded contexts del sistema usando
+    Domain-Driven Design. Para cada bounded context:
+
+    1. Nombre del contexto y descripcion
+    2. Entidades y Value Objects que pertenecen a este contexto
+    3. Aggregates y sus raices (Aggregate Roots)
+    4. Ubiquitous Language: glosario de terminos del dominio
+    5. Relaciones con otros bounded contexts:
+       - Shared Kernel: codigo/modelos compartidos
+       - Customer-Supplier: relacion de dependencia
+       - Anti-Corruption Layer: traduccion entre contextos
+       - Published Language: contrato publico
+    6. Context Map: diagrama de relaciones entre todos los contextos
+
+    Usar context_manager_api para leer historias de usuario y casos de uso
+    como input. Generar Context Map en Mermaid via mermaid_generator.
+    Guardar documentacion via file_writer.
+  expected_output: >
+    Documento de Bounded Contexts con:
+    - Lista de bounded contexts con descripcion y justificacion
+    - Entidades, VOs, y Aggregates por contexto
+    - Ubiquitous Language (glosario) por contexto
+    - Relaciones entre contextos con tipo de relacion
+    - Context Map en formato Mermaid
+    - Guardado en context/architecture/bounded-contexts.md
+  agent: solution_architect
+
+design_api_contracts:
+  description: >
+    Disenar los contratos de API para la comunicacion entre bounded contexts
+    y con sistemas externos. Producir:
+
+    1. Contratos REST (OpenAPI 3.1):
+       - Para cada endpoint: path, method, request/response schemas
+       - Versionado: /api/v1/...
+       - Autenticacion: Bearer JWT
+       - Error responses estandarizados (RFC 7807)
+       - Ejemplos por endpoint
+
+    2. Contratos Event-Driven (AsyncAPI 3.0):
+       - Para cada canal del message bus: nombre, schema del payload
+       - Direccion: publish/subscribe
+       - Content-Type: application/json
+       - Ejemplos de mensajes
+
+    Cada contrato debe ser lo suficientemente preciso para que el Code
+    Generator (agent_016) pueda generar codigo directamente desde el.
+  expected_output: >
+    Contratos API con:
+    - OpenAPI 3.1 spec para endpoints REST (YAML)
+    - AsyncAPI 3.0 spec para eventos del message bus (YAML)
+    - Ejemplos de request/response por endpoint
+    - Esquemas de error estandarizados
+    - Guardado en context/architecture/api-contracts/
+  agent: solution_architect
+
+produce_sad:
+  description: >
+    Producir el Solution Architecture Document (SAD) como fuente de verdad
+    arquitectonica del sistema. El SAD incluye:
+
+    1. Vision General: Proposito del sistema, stakeholders, constraints
+    2. Diagramas C4:
+       - Level 1 (Context): Sistema y sus interacciones externas
+       - Level 2 (Container): Containers dentro del sistema (services, DBs, queues)
+       - Level 3 (Component): Componentes dentro de cada container
+    3. Bounded Contexts: Referencia al documento de bounded contexts
+    4. Decisiones Arquitectonicas: Referencia a ADRs relevantes
+    5. Cross-Cutting Concerns: Seguridad, logging, monitoring, error handling
+    6. Deployment View: Como se despliega el sistema
+    7. Quality Attributes: Performance, scalability, availability, security
+
+    Generar diagramas C4 en Mermaid. El SAD se actualiza cada vez que
+    cambia la arquitectura (nuevo bounded context, nuevo ADR, etc.).
+  expected_output: >
+    Solution Architecture Document completo con:
+    - Todas las secciones listadas arriba
+    - Diagramas C4 en 3 niveles (Mermaid)
+    - Referencias a ADRs, bounded contexts, y contratos API
+    - Version y fecha de ultima actualizacion
+    - Guardado en context/architecture/SAD.md
+  agent: solution_architect

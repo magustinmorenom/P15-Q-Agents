@@ -1,0 +1,75 @@
+schedule_tasks:
+  description: >
+    Asignar tareas a agentes basandose en prioridad, dependencias, y
+    disponibilidad. Para cada tarea en el backlog:
+
+    1. Verificar dependencias via dependency_graph — si tiene hard deps
+       sin resolver, no asignar (encolar con estado "blocked").
+    2. Si tiene soft deps sin resolver, asignar con flag "mock_first".
+    3. Consultar agent_registry para encontrar agentes disponibles del
+       tipo correcto (por skill/layer).
+    4. Asignar tarea al agente con menor carga actual.
+    5. Publicar asignacion via message_bus (stream: task_dispatch).
+
+    Respetar la prioridad WSJF del PO: tareas con mayor score se asignan
+    primero. Si hay empate, priorizar por dependientes (tarea que desbloquea
+    mas tareas se ejecuta primero).
+  expected_output: >
+    Plan de asignacion con estructura:
+    - assignments: array de {task_id, assigned_to, priority, status, dependencies}
+    - blocked: array de tareas que no pudieron asignarse (con motivo)
+    - queue_status: tamanio de cola por prioridad
+    - messages_sent: confirmacion de despachos via message_bus
+  agent: orchestrator
+
+manage_teams:
+  description: >
+    Gestionar el ciclo de vida de equipos de modulo. Un equipo de modulo
+    es un grupo temporal de agentes asignados a trabajar en un modulo
+    de negocio especifico (ej: modulo de autenticacion, modulo de pagos).
+
+    Crear equipo cuando:
+    - Un modulo tiene mas de 5 tareas activas
+    - El PO prioriza un modulo como critico
+    - Se necesita coordinacion estrecha entre agentes de diferentes layers
+
+    Destruir equipo cuando:
+    - Todas las tareas del modulo estan completadas
+    - El modulo fue despriorizad
+    - Los agentes se necesitan en otro modulo mas critico
+
+    Cada equipo tiene: nombre, modulo, lista de agentes, lider (agente
+    con mas contexto del modulo), canal de comunicacion dedicado.
+  expected_output: >
+    Reporte de gestion de equipos:
+    - active_teams: equipos activos con miembros y estado
+    - created: equipos creados en este ciclo
+    - dissolved: equipos disueltos en este ciclo
+    - team_performance: metricas por equipo (tareas completadas, velocity)
+  agent: orchestrator
+
+balance_load:
+  description: >
+    Monitorear y rebalancear la carga de trabajo de los agentes. Para cada
+    agente activo, evaluar:
+
+    - Tareas en cola (pendientes de ejecucion)
+    - Tarea actual (iteraciones usadas vs max_iter)
+    - Tiempo promedio por tarea (historico)
+    - Tasa de errores reciente
+
+    Rebalancear cuando:
+    - Un agente tiene > 5 tareas en cola y otro del mismo tipo tiene < 2
+    - Un agente esta al 80% de max_iter sin progreso claro
+    - Un agente tiene tasa de errores > 20% en las ultimas 10 tareas
+
+    El rebalanceo consiste en mover tareas pendientes (no la tarea actual)
+    de agentes sobrecargados a agentes con capacidad disponible.
+    NUNCA interrumpir una tarea en ejecucion para rebalancear.
+  expected_output: >
+    Reporte de balanceo de carga:
+    - agent_loads: carga actual por agente (tareas_en_cola, porcentaje_iteraciones)
+    - rebalances: movimientos realizados {task_id, from_agent, to_agent, reason}
+    - warnings: agentes que se acercan a sobrecarga pero aun no requieren accion
+    - overall_utilization: porcentaje de utilizacion promedio del sistema
+  agent: orchestrator

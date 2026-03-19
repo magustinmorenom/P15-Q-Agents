@@ -1,0 +1,99 @@
+analyze_patterns:
+  description: >
+    Analizar logs, errores, rechazos y bloqueos de TODOS los agentes del
+    sistema para detectar patrones recurrentes.
+
+    Datos a analizar:
+    1. ERRORES: Tareas fallidas, excepciones, timeouts por agente
+    2. RECHAZOS: PRs rechazados, migraciones bloqueadas, builds fallidos
+    3. BLOQUEOS: Agentes bloqueados por otros, deadlocks, esperas largas
+    4. ITERACIONES: Tareas que consumieron max_iter sin completar
+    5. QUALITY: Outputs que fueron rechazados por agentes de control
+    6. PERFORMANCE: Tiempos de ejecucion vs baseline por tarea
+
+    Para cada patron detectado:
+    - Frecuencia de ocurrencia (veces por sprint)
+    - Agente(s) afectado(s)
+    - Impacto (tiempo perdido, retrabajos generados)
+    - Posible causa raiz
+    - Correlacion con otros eventos
+
+    Obtener logs y metricas via context_manager y metrics_calculator.
+  expected_output: >
+    Reporte de patrones con:
+    - Total de eventos analizados
+    - Patrones detectados con frecuencia, impacto y causa raiz
+    - Top 5 agentes con mas errores recurrentes
+    - Top 5 tipos de error mas frecuentes
+    - Correlaciones detectadas (ej: errores de agent_006 correlacionan con
+      rechazos de agent_021)
+    - Clasificacion: patron nuevo vs conocido vs recurrente
+  agent: learning
+
+propose_improvements:
+  description: >
+    Proponer mejoras concretas a skills, backstories y configuraciones de
+    agentes basandose en los patrones detectados. Cada propuesta debe:
+
+    1. Estar respaldada por datos (frecuencia del problema, impacto medido)
+    2. Ser especifica (que cambiar, en que archivo, que linea)
+    3. Tener impacto estimado (reduccion esperada de errores)
+    4. Ser verificable (como sabemos si funciono)
+
+    Tipos de mejora:
+    - SKILL UPDATE: Agregar regla, aclarar instruccion, agregar ejemplo
+    - BACKSTORY REFINEMENT: Ajustar enfoque, agregar restriccion
+    - CONFIG CHANGE: Ajustar max_iter, temperature, tools disponibles
+    - TOOL ADDITION: Recomendar agregar tool que falta a un agente
+    - TASK REDESIGN: Reestructurar task description para mas claridad
+
+    IMPORTANTE: Solo proponer, nunca aplicar directamente. Las mejoras
+    las implementa el humano o el Architect Agent despues de review.
+
+    Usar file_read para leer skills actuales. Usar metrics_calculator
+    para cuantificar impacto.
+  expected_output: >
+    Lista de propuestas de mejora con:
+    - Propuesta ID y titulo
+    - Agente afectado
+    - Tipo de mejora (skill, backstory, config, tool, task)
+    - Problema que resuelve (con datos)
+    - Cambio propuesto (diff exacto o texto nuevo)
+    - Impacto esperado (% reduccion de errores)
+    - Como verificar que funciono (metrica + threshold)
+    - Prioridad (high, medium, low)
+  agent: learning
+
+run_retrospective:
+  description: >
+    Generar retrospectiva del sprint desde la perspectiva de la fabrica de
+    agentes. No es la retrospectiva del producto — es la retrospectiva de
+    como funcionaron los agentes.
+
+    Estructura de la retrospectiva:
+    1. WHAT WENT WELL: Agentes que mejoraron, tareas eficientes, buenas
+       interacciones entre agentes
+    2. WHAT WENT WRONG: Errores recurrentes, cuellos de botella, agentes
+       ineficientes, comunicacion fallida
+    3. WHAT WE LEARNED: Patrones nuevos descubiertos, correlaciones,
+       insights sobre el sistema multi-agente
+    4. ACTION ITEMS: Mejoras concretas para implementar en proximo sprint
+       (referencia a propuestas de mejora)
+
+    Metricas a incluir:
+    - Tasa de error por agente (este sprint vs anterior)
+    - Tiempo promedio de tarea por agente
+    - Tasa de retrabajos
+    - Efectividad de mejoras implementadas del sprint anterior
+
+    Obtener datos via context_manager y metrics_calculator.
+  expected_output: >
+    Retrospectiva de sprint con:
+    - What went well (3-5 items con datos)
+    - What went wrong (3-5 items con datos)
+    - What we learned (3-5 insights)
+    - Action items (3-5 acciones concretas con owner y deadline)
+    - Metricas comparativas: este sprint vs anterior
+    - Score de mejora continua (mejoramos o empeoramos?)
+    - Efectividad de mejoras del sprint anterior (funcionaron o no?)
+  agent: learning

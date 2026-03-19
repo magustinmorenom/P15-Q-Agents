@@ -1,0 +1,81 @@
+plan_sprint:
+  description: >
+    Planificar el proximo sprint basandose en la velocidad historica,
+    la capacidad disponible de agentes, y el backlog priorizado por el PO.
+
+    1. Calcular capacidad disponible:
+       - Total de agentes disponibles por layer
+       - Restar agentes en mantenimiento o pausados
+       - Aplicar factor de 80% (20% buffer)
+    2. Estimar puntos planificables = velocity_promedio * 0.8
+    3. Seleccionar historias del backlog (ya priorizadas por WSJF)
+       hasta llenar la capacidad planificable
+    4. Verificar que las historias seleccionadas no tienen dependencias
+       bloqueantes fuera del sprint
+    5. Definir sprint goal (objetivo unico y claro)
+    6. Publicar sprint plan via context_manager y message_bus
+
+    Usar metrics_calculator para calculos de velocity y capacity.
+  expected_output: >
+    Sprint Plan con estructura:
+    - sprint_id, sprint_goal
+    - dates (start, end)
+    - capacity: {available_agents, buffer_pct, planned_points}
+    - velocity_reference: {last_3_sprints, average, trend}
+    - stories: array de {story_id, title, points, assigned_layer}
+    - risks: riesgos identificados para este sprint
+    - dependencies_externas: dependencias fuera del sprint
+  agent: project_manager
+
+track_velocity:
+  description: >
+    Monitorear el burndown del sprint actual y calcular metricas de
+    velocity en tiempo real. Para cada ciclo de tracking:
+
+    1. Consultar puntos completados vs planificados via metrics_calculator
+    2. Calcular burndown: puntos restantes vs dias restantes
+    3. Proyectar: a este ritmo, se completara el sprint goal?
+    4. Comparar velocity actual con promedio historico
+    5. Si la proyeccion muestra riesgo de no completar:
+       - < 80% proyectado: WARNING al Orchestrator
+       - < 60% proyectado: CRITICAL — sugerir reducir scope
+       - < 40% proyectado: EMERGENCY — escalar al PO para re-scope
+
+    Generar reporte solo si hay desviacion > 15% respecto al plan.
+  expected_output: >
+    Reporte de velocity con estructura:
+    - sprint_id, dia actual del sprint
+    - burndown: {total_points, completed, remaining, daily_rate}
+    - projection: {estimated_completion_pct, on_track: boolean}
+    - comparison: {current_velocity, average_velocity, trend}
+    - alerts: array de desviaciones significativas (si aplica)
+    - recommendation: accion sugerida (si hay desviacion)
+  agent: project_manager
+
+manage_risks:
+  description: >
+    Identificar, clasificar, y mitigar riesgos del proyecto. Para cada
+    riesgo detectado:
+
+    1. Clasificar por probabilidad (1-5) e impacto (1-5)
+    2. Calcular risk_score = probabilidad * impacto
+    3. Asignar categoria: tecnico, recurso, dependencia, externo
+    4. Definir estrategia de mitigacion:
+       - risk_score <= 6: ACCEPT (monitorear)
+       - risk_score 7-12: MITIGATE (plan de accion)
+       - risk_score 13-20: AVOID (cambiar plan)
+       - risk_score >= 21: ESCALATE (al PO y CTO)
+    5. Asignar responsable y deadline para mitigacion
+    6. Hacer seguimiento hasta que el riesgo se cierre o materialice
+
+    Fuentes de riesgos: alertas de Mission Control, bloqueos reportados
+    por Orchestrator, deuda tecnica del CTO, gaps del Functional Analyst.
+  expected_output: >
+    Risk Register con estructura:
+    - risks: array de {risk_id, title, category, probability, impact,
+      risk_score, strategy, mitigation_plan, owner, deadline, status}
+    - new_risks: riesgos identificados en este ciclo
+    - mitigated_risks: riesgos cerrados o reducidos
+    - materialized_risks: riesgos que se convirtieron en problemas reales
+    - top_risks: los 5 riesgos con mayor score activos
+  agent: project_manager

@@ -1,0 +1,1038 @@
+  Cuando un artefacto pasa por ContextAPI.create_document(), se escribe en
+  ambos lados:
+
+  ContextAPI.create_document("US-001", content)
+      │
+      ├──► PostgreSQL: tabla context_documents (texto completo + metadata
+  JSONB)
+      ├──► PostgreSQL: tabla context_embeddings (chunks + vectores pgvector
+   para búsqueda semántica)
+      └──► Filesystem: context/{subdir}/US-001.md
+
+  Esto permite que los agentes lean artefactos de dos formas:
+  - FileReadTool → lectura directa del .md
+  - ContextManagerAPITool → queries estructuradas o búsqueda semántica en
+  la DB
+
+  ---
+  3. Git — Código del proyecto
+
+  Los agentes de ejecución (#015, #016, #019) escriben directamente en el
+  root_folder del proyecto generado y usan GitTool para commitear y crear
+  PRs.
+
+  ---
+  Flujo resumido
+
+  Agente produce output
+      │
+      ├─► FileWriterTool ──────► context/*.md  (siempre)
+      │
+      ├─► ContextAPI ──────────► PostgreSQL context_documents + embeddings
+      │            └───────────► context/*.md  (dual-write)
+      │
+      ├─► GitTool ─────────────► Commits/PRs en el repo del proyecto
+      │
+      └─► MermaidGenerator ────► .mmd files (diagramas)
+
+  Las rutas destino no se definen con output_file de CrewAI, sino que están
+   descriptas en lenguaje natural dentro de cada tasks.yaml y el agente las
+   interpreta para llamar a FileWriterTool con el path correcto. Antes de
+  arrancar, el pipeline_runner.py también escribe los requerimientos del
+  usuario en {root_folder}/context/requirements/.
+
+✻ Baked for 2m 53s
+
+❯ ahora se esta ejecutando el pipeline y no hice commit, se esta       
+  poblando de archivos de salida del pipeline el directorio del        
+  proyecto, sabes que podemos agregar en git igrnore o como moidifar   
+  para que toda la infor que vaya generando este en un directorio a    
+  parte?. No ejecute codigo respondeme seolamete                       
+
+⏺ Tenés dos opciones, y se pueden combinar:
+
+  Opción A: Agregar a .gitignore (rápido, no requiere cambios de código)
+
+  # Pipeline outputs
+  context/
+  artifacts/
+  logs/
+
+  Esto ignora todo lo generado sin tocar nada del código.
+
+  ---
+  Opción B: Redirigir todo a un directorio separado (más limpio)
+
+  Mover la raíz de salida a algo como output/ o .pipeline-output/ y agregar
+   solo eso al .gitignore:
+
+  .pipeline-output/
+
+  Esto requiere cambiar las rutas en:
+
+  1. src/infrastructure/context/storage.py — cambiar la base de context/ a
+  .pipeline-output/context/
+  2. src/api/pipeline_runner.py — donde escribe los requirements iniciales
+  3. Las tasks.yaml de cada agente que mencionan rutas como
+  context/decisions/, artifacts/ux/, etc.
+  4. logs/ si se escribe ahí también
+
+  ---
+  Mi recomendación
+
+  Opción A ahora (para no perder lo que se está generando), y después,
+  cuando termine el pipeline, implementar la Opción B con una variable
+  configurable tipo OUTPUT_DIR en el .env que centralice la raíz de salida.
+   Así no tenés paths hardcodeados y podés elegir dónde va todo.
+
+  Para lo inmediato, agregá context/, artifacts/ y logs/ al .gitignore.
+
+❯ que hacen los agentes cuando se llega al limite de la api? cargue    
+  mas credito, como pueden retomar?                                    
+
+⏺ Mirando el código del pipeline, no hay manejo de rate limits ni retry
+  automático. Esto es lo que pasa:
+
+  Qué ocurre hoy
+
+  # _run_crew() en flow.py
+  try:
+      result = crew_class().crew().kickoff(inputs=inputs)
+  except Exception as exc:
+      reporter.agent_error(agent_id, f"{exc}\n{traceback.format_exc()}")
+      return None  # ← el agente falla silenciosamente y el pipeline sigue
+
+  Cuando la API devuelve un error de rate limit o crédito insuficiente:
+  1. CrewAI lanza una excepción
+  2. _run_crew() la captura, la reporta como error, y devuelve None
+  3. El pipeline continúa con la siguiente fase como si nada — los agentes
+  posteriores trabajan sin el output del agente que falló
+
+  No hay:
+  - Retry con backoff
+  - Pausa y reanudación
+  - Checkpoint de estado
+  - Forma de retomar desde donde falló
+
+  ---
+  Cómo retomar hoy
+
+  No hay mecanismo. Las opciones manuales son:
+
+  1. Relanzar todo el pipeline desde cero — se pierde lo generado (o queda
+  duplicado)
+  2. Los archivos .md que ya se escribieron en context/ persisten — pero el
+   FlowState se pierde porque vive solo en memoria
+
+  ---
+  Qué convendría agregar
+
+  Para que esto sea robusto habría que implementar:
+
+  1. Retry con exponential backoff en _run_crew() para errores transitorios
+   (429, 529)
+  2. Checkpointing — serializar el FlowState a DB o disco después de cada
+  fase completada
+  3. Resume — poder reiniciar el QAgentsFlow desde una fase específica
+  usando el checkpoint
+  4. Circuit breaker — si N agentes consecutivos fallan por API, pausar el
+  pipeline y notificar al usuario vía WebSocket en vez de seguir ejecutando
+   en vacío
+
+  ¿Querés que diseñe un plan para implementar alguno de estos?
+
+❯ Acabo de correr el pie Blind y por primera vez estuvo funcionando tú 
+   o algunos mensajes de error pero ese correo bastante estuvo como    
+  una hora corriendo el Payam el asunto es que necesito entender qué   
+  carpetas son las que se van creando dentro del sistema o de la       
+  estructura de archivos del proyecto que tienen que ver con el        
+  Pipeline de este proyecto nuevo que estoy construyendo siento que la 
+   fábrica de software mezcló archivo de salida entonces tengo que     
+  identificar cuál es la estructura de directorios propia del Pipeline 
+   de Creation para producir y cuál es son las carpetas y directorio   
+  que fueron generándose del producto nuevo que se estaba construyendo 
+   con este pip necesito saber cuál es la estructura de carpeta de     
+  este último también necesito hacer un análisis general de cómo       
+  fueron los resultados qué es lo que sí está implementado qué es lo   
+  que falta los mensajes hace un diagnóstico y un reporte general de   
+  esto que te estoy diciendo                                           
+
+⏺ Voy a hacer un análisis completo. Primero necesito ver el estado actual
+  del filesystem y los logs.
+
+⏺ Bash(cd "/Users/agustin/Documents/00 Entorno de
+      Aplicaciones/P15-Q-Agents" && find . -type f -not -path './.git/*'
+      -not -path './node_modules/*' -not -path './.venv/…)
+  ⎿  ./.claude/settings.local.json
+     ./Pipeline-1-GA/context/requirements/_project_brief.md
+     ./Pipeline-1-GA/context/requirements/englishhub-requerimiento.md
+     … +209 lines (ctrl+o to expand)
+
+
+
+⏺ Bash(cd "/Users/agustin/Documents/00 Entorno de
+      Aplicaciones/P15-Q-Agents" && ls -la)
+  ⎿  total 1152
+     -rw-r--r--   1 agustin  staff   46328 Mar 16 08:25 #00-Agents-Arc
+     h-V0.md
+     … +25 lines (ctrl+o to expand)
+
+
+
+⏺ Bash(cd "/Users/agustin/Documents/00 Entorno de
+      Aplicaciones/P15-Q-Agents" && echo "=== context/ ===" && find context
+       -type f | sort && echo "" && echo "=== artifact…)
+  ⎿  === context/ ===
+     context/decisions/ADR-001.md
+     context/decisions/ADR-002.md
+     … +21 lines (ctrl+o to expand)
+
+
+
+⏺ Bash(cd "/Users/agustin/Documents/00 Entorno de
+      Aplicaciones/P15-Q-Agents" && cat .gitignore)
+  ⎿  # Python
+     __pycache__/
+     *.py[cod]
+     … +63 lines (ctrl+o to expand)
+
+
+
+⏺ 2 Agent agents finished (ctrl+o to expand)
+   ├─ Read pipeline output files · 13 tool uses · 15.3k tokens
+   │  ⎿  Done
+   └─ Read remaining output files · 16 tool uses · 15.4k tokens
+      ⎿  Done
+
+⏺ Diagnóstico completo — Primera ejecución del Pipeline
+
+  ---
+  1. Separación de directorios: Fábrica vs Producto generado
+
+  P15-Q-Agents/                          ← RAÍZ DEL PROYECTO
+  │
+  │  ══════ FÁBRICA (código fuente del sistema Q-Agents) ══════
+  ├── src/                               ← Backend: API + crews + infra
+  ├── apps/web/                          ← Frontend: dashboard React
+  ├── tests/                             ← Tests del sistema
+  ├── docker/                            ← Dockerfiles
+  ├── scripts/                           ← Setup/reboot/seed
+  ├── #00-Agents-Arch-V0.md             ← Doc de arquitectura original
+  ├── #00-Arquitectura-Fundamental/      ← Referencia HTML
+  ├── docker-compose.yml, pyproject.toml, alembic.ini, Makefile
+  │
+  │  ══════ SALIDA DEL PIPELINE (generado por los agentes) ══════
+  ├── Pipeline-1-GA/                     ← Input del usuario
+  (requerimientos)
+  │   └── context/requirements/
+  │       ├── _project_brief.md          ← Brief procesado
+  │       └── englishhub-requerimiento.md ← Documento original del cliente
+  │
+  ├── context/                           ← Artefactos de conocimiento
+  │   ├── decisions/                     ← 6 ADRs + índice
+  │   ├── standards/                     ← 7 estándares de código
+  │   └── modules/general/sessions/      ← Sesiones de relevamiento
+  │
+  ├── artifacts/                         ← Diseño UX
+  │   └── ux/flows/                      ← 8 flujos Mermaid + mapa
+  navegación
+  │
+  ├── backlog/                           ← Backlog normalizado
+  │   └── normalized_user_stories.yaml   ← 3 user stories
+  │
+  ├── design-system/                     ← Sistema de diseño
+  │   ├── tokens/                        ← JSON + YAML + CSS de design
+  tokens
+  │   ├── figma/                         ← Spec de página Figma (no
+  implementada)
+  │   └── CHANGELOG.md
+  │
+  ├── sprints/                           ← Planificación de sprints
+  │   ├── sprint-04-plan.json            ← Plan A del sprint 4
+  │   └── SPR-004/sprint_plan.json       ← Plan B del sprint 4 (duplicado!)
+  │
+  └── logs/                              ← Logs (vacío)
+
+  Conclusión: Efectivamente se mezclaron. Las carpetas context/,
+  artifacts/, backlog/, design-system/, sprints/ son todas salida del
+  pipeline que quedaron en la raíz del proyecto de la fábrica.
+
+  ---
+  2. Qué fases se ejecutaron y qué produjeron
+
+  ┌───────────┬───────────────────┬───────────┬───────────────────────┐
+  │   Fase    │      Agentes      │ ¿Ejecutó? │ Artefactos generados  │
+  ├───────────┼───────────────────┼───────────┼───────────────────────┤
+  │ 0 - Init  │ #001, #002, #027  │ Si        │ (solo activación, sin │
+  │           │                   │           │  archivos)            │
+  ├───────────┼───────────────────┼───────────┼───────────────────────┤
+  │ 1 -       │ #005 CTO, #003    │ Si        │ 6 ADRs, 7 Standards,  │
+  │ Gobierno  │ PO, #004 PM       │           │ 2 sprint plans        │
+  ├───────────┼───────────────────┼───────────┼───────────────────────┤
+  │ 2 -       │ #007 TechEval,    │ Si        │ ADRs (parte de la     │
+  │ Solución  │ #006 SolArch      │           │ salida del CTO)       │
+  ├───────────┼───────────────────┼───────────┼───────────────────────┤
+  │ 3 -       │ #008 FuncAnalyst, │           │ 1 sesión (bloqueada), │
+  │ Discovery │  #009 GapDetect,  │ Si        │  backlog con 3        │
+  │           │ #011 Backlog      │           │ stories genéricas     │
+  ├───────────┼───────────────────┼───────────┼───────────────────────┤
+  │           │                   │           │ 8 flujos Mermaid,     │
+  │ 4 -       │ #012 UX, #013 UI, │ Si        │ design system         │
+  │ Diseño    │  #014 Consistency │           │ completo (tokens,     │
+  │           │                   │           │ CSS, Figma spec)      │
+  ├───────────┼───────────────────┼───────────┼───────────────────────┤
+  │ 5 -       │ #015 Scaffolding, │           │ Sin evidencia de      │
+  │ Bootstrap │  #019 DBA         │ Probable  │ archivos de proyecto  │
+  │           │                   │           │ generados             │
+  ├───────────┼───────────────────┼───────────┼───────────────────────┤
+  │ 6 -       │ #016 CodeGen,     │           │ Sin código generado   │
+  │ Ejecución │ #017 TestAuto,    │ Probable  │ visible               │
+  │           │ #018 CodeReview   │           │                       │
+  ├───────────┼───────────────────┼───────────┼───────────────────────┤
+  │ 7 -       │ #021 Governance,  │           │                       │
+  │ Control   │ #022 Drift, #023  │ Probable  │ Sin reportes visibles │
+  │           │ Security          │           │                       │
+  ├───────────┼───────────────────┼───────────┼───────────────────────┤
+  │ 8 -       │ #025 CI/CD, #026  │ Probable  │ Sin evidencia         │
+  │ Entrega   │ Release           │           │                       │
+  └───────────┴───────────────────┴───────────┴───────────────────────┘
+
+  Las fases 1-4 produjeron artefactos concretos. Las fases 5-8
+  probablemente corrieron pero no dejaron archivos visibles (pueden haber
+  fallado silenciosamente por el return None en _run_crew()).
+
+  ---
+  3. Análisis de calidad de lo generado
+
+  Lo que salió BIEN
+
+  ┌─────────────────────────┬─────────┬───────────────────────────────┐
+  │        Artefacto        │ Calidad │          Observación          │
+  ├─────────────────────────┼─────────┼───────────────────────────────┤
+  │                         │         │ Estructura profesional,       │
+  │ 6 ADRs (decisions/)     │ Alta    │ criterios cuantificados,      │
+  │                         │         │ consecuencias honestas        │
+  ├─────────────────────────┼─────────┼───────────────────────────────┤
+  │ 7 Standards             │ Muy     │ STD-001 (naming) es           │
+  │ (standards/)            │ alta    │ excelente. Ejemplos DO/DON'T  │
+  │                         │         │ con código real               │
+  ├─────────────────────────┼─────────┼───────────────────────────────┤
+  │                         │         │ Cobertura exhaustiva:         │
+  │ Design tokens           │ Muy     │ colores, tipografía, spacing, │
+  │ (YAML/JSON/CSS)         │ alta    │  sombras, animaciones,        │
+  │                         │         │ z-index                       │
+  ├─────────────────────────┼─────────┼───────────────────────────────┤
+  │                         │         │ UF-002 (login) es el más      │
+  │ Flujos UX (Mermaid)     │ Alta    │ completo: 2FA, bloqueo por    │
+  │                         │         │ intentos, countdown           │
+  ├─────────────────────────┼─────────┼───────────────────────────────┤
+  │ Sprint plan             │         │ Cálculo de capacidad          │
+  │ (sprint-04-plan.json)   │ Alta    │ transparente, riesgos con     │
+  │                         │         │ mitigaciones                  │
+  └─────────────────────────┴─────────┴───────────────────────────────┘
+
+  Lo que salió MAL
+
+  Problema: Backlog genérico
+  Severidad: CRÍTICO
+  Detalle: Solo 3 historias de auth genéricas (registro, login, recover
+    password). Ninguna historia de EnglishHub (alumnos, cursos, asistencia,
+
+    etc.)
+  ────────────────────────────────────────
+  Problema: Sesión de relevamiento vacía
+  Severidad: CRÍTICO
+  Detalle: El Functional Analyst (#008) generó una sesión "BLOQUEADA"
+    diciendo que el cliente no respondió, pero el brief ya existía con 10
+    módulos detallados
+  ────────────────────────────────────────
+  Problema: Sprint duplicado
+  Severidad: ALTO
+  Detalle: Dos planes incompatibles para SPR-004 en rutas distintas, con
+    historias diferentes (US-101+ vs US-021+)
+  ────────────────────────────────────────
+  Problema: Sin código generado
+  Severidad: ALTO
+  Detalle: Las fases de Bootstrap/Ejecución no produjeron estructura de
+    proyecto ni código
+  ────────────────────────────────────────
+  Problema: IDs de historias desconectados
+  Severidad: ALTO
+  Detalle: Backlog tiene US-001 a US-003, sprints usan US-021+ y US-101+ —
+    sin trazabilidad
+  ────────────────────────────────────────
+  Problema: Brief duplicado
+  Severidad: MEDIO
+  Detalle: _project_brief.md y englishhub-requerimiento.md son idénticos
+  ────────────────────────────────────────
+  Problema: Inconsistencia de versión Python
+  Severidad: MEDIO
+  Detalle: ADR-001 dice "3.11+", ADR-INDEX dice "3.12+"
+  ────────────────────────────────────────
+  Problema: Design system sin marca
+  Severidad: MEDIO
+  Detalle: Se llama "ProductOS" en vez de algo del cliente
+    (EnglishHub/BrightMind)
+  ────────────────────────────────────────
+  Problema: Figma no implementado
+  Severidad: BAJO
+  Detalle: Solo spec en markdown, no se creó en Figma
+
+  ---
+  4. Diagnóstico raíz
+
+  El problema principal es que los agentes no leyeron correctamente el
+  input del cliente. El Functional Analyst (#008) actuó como si no hubiera
+  requerimientos previos, a pesar de que el brief
+  (englishhub-requerimiento.md) ya contenía 10 módulos con detalles
+  concretos. Esto causó un efecto cascada:
+
+  Brief rico (10 módulos EnglishHub)
+      ↓ (no se propagó correctamente)
+  Functional Analyst → sesión "BLOQUEADA" → sin user stories de dominio
+      ↓
+  Backlog Manager → genera 3 historias semilla genéricas (auth básica)
+      ↓
+  UX Agent → diseña flujos genéricos (registro, login, dashboard genérico)
+      ↓
+  UI Agent → design system genérico "ProductOS"
+      ↓
+  Code Generator → probablemente sin contexto suficiente → sin output
+
+  Causa probable: El _get_crew_inputs() solo pasa project_name y
+  project_description a los crews. Los agentes necesitan acceder al brief
+  completo vía FileReadTool o ContextManagerAPITool, pero posiblemente no
+  lo hicieron o no sabían dónde buscarlo.
+
+  ---
+  5. Lo que falta implementar/corregir
+
+  1. Propagación de contexto — Asegurar que los requerimientos del cliente
+  lleguen como input a cada crew, no solo nombre y descripción
+  2. Retry/checkpoint — Las fases 5-8 probablemente fallaron sin dejar
+  rastro
+  3. Validación de output — No hay verificación de que un agente produjo
+  algo útil antes de continuar
+  4. Separación de directorios — Ya lo tenés en el .gitignore, pero
+  convendría que el pipeline escriba en un directorio dedicado (ej:
+  Pipeline-1-GA/output/)
+  5. Trazabilidad de IDs — Los story IDs del backlog no se conectan con los
+   del sprint
+
+✻ Baked for 3m 46s
+
+❯ Claro, situaciones que yo experimenté yo iba viendo que los agentes  
+  iban a ejecutando pero en ningún momento sentía que tenía algo de    
+  control o que podía validar los siguientes pasos por lo menos en     
+  esta siguiente fase yo tengo que poder ir por ejemplo si quisiera    
+  aprobar el siguiente paso que el Pipeline me vaya notificando de     
+  cuál va a ser el siguiente paso de si yo quiero aprobar o no cuál va 
+   a ser el siguiente paso o sugerir que haga otra cosa también las    
+  salidas de los agentes los Proms y las respuestas se ven incompletas 
+   a mí me gustaría poder tener las salidas completas quiero tener     
+  también un lo de el Pipeline de todo lo que va sucediendo para       
+  después también analizarlo quiero también ir viendo para aprobar o   
+  no los archivos que van generando los agentes quiero ir viendo esto  
+  lo que va haciendo cada gente para ir validando y supervisando el    
+  proceso también quiero tener la posibilidad de qué la sesión del     
+  Plan vaya quedando grabada y conservo de su estado porque lo que     
+  sucedió es que me quedé sin toquen de API llegué al límite y perdí   
+  todo lo que se hizo además lo que sucedió también es que todos los   
+  carpetas y archivos y demás que se van este como salidas de el       
+  Pipeline se van integrando dentro del directorio del Factory y       
+  Education si se mezclan las carpetas yo necesito que todo lo que se  
+  produzca a través del del Pipeline vaya a la carpeta específica      
+  donde yo puedo ir revisando y validando yo tengo que ir teniendo el  
+  seguimiento absoluto de qué es lo que está sucediendo en la          
+  interacción del Back Lock con con la base de datos con la con el     
+  llamado a las apis cuántos toquen se están consumiendo y tengo que   
+  tener la posibilidad de ir haciendo paso a paso como Steppers o que  
+  fluya si hay veces que yo por ahí quiero controlar mejor un proceso  
+  entonces voy a ir este diciendo que ahí continuar continuar no algo  
+  parecido a cómo funciona el agente de Cloud Code o cómo funciona CPT 
+   donde van preguntando van consultando y respecto a el Chat de la    
+  analista funcional tampoco tuve interacción no me escribió nunca no  
+  me consultó nunca entonces también tengo que poder responderle o que 
+   el Chat se ocupe de de los requerimientos iniciales que se le pasan 
+   un archivo. Teniendo todo esto que te acabo de decir en             
+  consideración y todo lo anterior necesito quedarme un Prompt para    
+  mejorar absolutamente todo el Pipeline y además necesito poder       
+  validar todo el proceso y el PayPal que se ejecuta bien de manera    
+  barata que quiero decir con esto que necesitaría usar algún modelo   
+  que sea barato o gratis o similar por lo menos el modelo quizás      
+  podemos tener una una un switch donde simulamos el modelo y hacemos  
+  de cuenta que van pasando la la información correctamente para       
+  asimilar que todo el flujo funciona bien y después está la opción de 
+   utilizar un LLM Opus 4.6 más Caro necesito realmente es que como    
+  que te comportes como un experto y me puedas sugerir al extremo      
+  detalle como debemos mejorar estas de fase no ejecute códigos solo   
+  arma el plan.                                                        
+  ⎿  ⧉ Selected 62 lines from src/crews/layer_02_gobierno/agent_003_product
+     _owner/skills/backlog_prioritization.md in Visual Studio Code
+
+⏺ Entered plan mode
+  Claude is now exploring and designing an implementation approach.
+
+⏺ 3 Explore agents finished (ctrl+o to expand)
+   ├─ Explore pipeline runner and flow · 22 tool uses · 75.0k tokens
+   │  ⎿  Done
+   ├─ Explore frontend and crew patterns · 22 tool uses · 80.8k tokens
+   │  ⎿  Done
+   └─ Explore DB models and session persistence · 16 tool uses · 56.7k
+   tokens
+      ⎿  Done
+
+⏺ Ahora voy a diseñar el plan detallado basado en toda la exploración.
+
+⏺ Plan(Design pipeline improvement plan)
+  ⎿  Done (36 tool uses · 86.6k tokens · 6m 6s)
+  (ctrl+o to expand)
+
+⏺ Tengo toda la información necesaria. Voy a escribir el plan final.
+
+⏺ Updated plan
+  ⎿  /plan to preview
+
+───────────────────────────────────────────────────────────────────────────
+ Ready to code?
+
+ Here is Claude's plan:
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Plan: Pipeline V2 — Control Total, Checkpoints, Dry-Run y HITL
+
+ Contexto
+
+ La primera ejecucion del pipeline revelo problemas criticos: el pipeline
+ corre autonomamente sin control humano, el estado se pierde al agotar
+ tokens, las salidas se mezclan con el codigo fuente de la fabrica, los
+ agentes no leen los requerimientos del usuario, y no hay forma barata de
+ validar el flujo. Este plan redisena el pipeline en 5 rondas
+ incrementales e independientes.
+
+ ---
+ Ronda 1: Checkpoint/Resume + Log de Ejecucion + Aislamiento de Outputs
+
+ Objetivo: Nunca mas perder el progreso. Log completo para analisis.
+ Outputs en directorio dedicado.
+
+ 1.1 Migration 003 — Nuevas tablas
+
+ CREAR src/infrastructure/database/migrations/versions/003_add_checkpoints
+ _and_execution_logs.py
+
+ -- pipeline_checkpoints: guarda estado del pipeline despues de cada crew
+ CREATE TABLE pipeline_checkpoints (
+     id SERIAL PRIMARY KEY,
+     session_id VARCHAR(36) REFERENCES pipeline_sessions(session_id),
+     phase_name VARCHAR(50) NOT NULL,
+     crew_index INTEGER DEFAULT 0,
+     flow_state_json JSONB NOT NULL,       -- FlowState.model_dump()
+     crew_outputs_json JSONB DEFAULT '{}',
+     status VARCHAR(20) DEFAULT 'in_progress',  -- in_progress | completed
+  | failed
+     created_at TIMESTAMPTZ DEFAULT now(),
+     updated_at TIMESTAMPTZ DEFAULT now()
+ );
+
+ -- pipeline_execution_logs: flight recorder, contenido COMPLETO sin
+ truncar
+ CREATE TABLE pipeline_execution_logs (
+     id SERIAL PRIMARY KEY,
+     session_id VARCHAR(36) REFERENCES pipeline_sessions(session_id),
+     event_type VARCHAR(30) NOT NULL,  -- pipeline_start, phase_start,
+ crew_start, crew_complete, crew_error, llm_call, tool_call,
+ approval_request, approval_response, checkpoint_saved, phase_complete,
+ pipeline_complete, pipeline_error
+     phase_name VARCHAR(50),
+     agent_id VARCHAR(10),
+     content TEXT,                      -- SIN truncar
+     metadata_ JSONB DEFAULT '{}',     -- tokens, duracion, tool args,
+ etc.
+     created_at TIMESTAMPTZ DEFAULT now()
+ );
+
+ -- Agregar columnas a pipeline_sessions
+ ALTER TABLE pipeline_sessions ADD COLUMN pipeline_mode VARCHAR(20)
+ DEFAULT 'normal';
+ ALTER TABLE pipeline_sessions ADD COLUMN current_phase VARCHAR(50);
+ ALTER TABLE pipeline_sessions ADD COLUMN last_checkpoint_id INTEGER;
+
+ 1.2 Modelos ORM
+
+ MODIFICAR src/infrastructure/database/models.py
+ - Agregar clases PipelineCheckpoint y PipelineExecutionLog
+
+ 1.3 CheckpointManager
+
+ CREAR src/infrastructure/checkpoint/__init__.py
+ CREAR src/infrastructure/checkpoint/manager.py
+
+ class CheckpointManager:
+     """Persiste y restaura estado del pipeline entre crashes."""
+
+     save_checkpoint(phase_name, crew_index, flow_state, crew_outputs)
+     # Llamado desde sync thread via run_coroutine_threadsafe
+
+     save_phase_complete(phase_name, flow_state)
+
+     get_last_checkpoint() -> PipelineCheckpoint | None
+
+     get_resume_point() -> tuple[str, int] | None
+     # Retorna (phase_name, crew_index) para resumir, o None para inicio
+ fresco
+
+ Usa FlowState.model_dump() para serializar a JSON. Restaura con
+ FlowState(**checkpoint.flow_state_json).
+
+ 1.4 ExecutionLogger
+
+ CREAR src/infrastructure/logging/__init__.py
+ CREAR src/infrastructure/logging/execution_logger.py
+
+ class ExecutionLogger:
+     """Logger estructurado y persistente. Thread-safe via
+ run_coroutine_threadsafe."""
+
+     log(event_type, phase_name=None, agent_id=None, content=None,
+ metadata=None)
+
+ Se inyecta en _PhaseReporter (eventos de fase/agente) y en
+ agent_detail_listener (contenido completo LLM/tool sin truncar).
+
+ 1.5 Aislamiento de outputs
+
+ MODIFICAR src/state.py
+ - Agregar root_folder: str = "" y pipeline_mode: str = "normal" a
+ FlowState
+
+ MODIFICAR src/infrastructure/tools/file_writer_tool.py
+ - Agregar atributo project_root
+ - En _run(): si path es relativo, unir con project_root. Rechazar paths
+ fuera de project_root
+ - Leer Q_AGENTS_PROJECT_ROOT de env como fallback
+
+ MODIFICAR src/flow.py
+ - _get_crew_inputs() incluye root_folder del state
+ - _run_crew() setea os.environ["Q_AGENTS_PROJECT_ROOT"] antes de cada
+ kickoff
+ - Cada fase guarda checkpoint despues de cada crew:
+ _run_crew(CrewClass, "agent_id", ..., self.reporter, inputs)
+ self.checkpoint_manager.save_checkpoint("phase_name", crew_index,
+ self.state, {})
+ - Agregar metodos _should_skip(phase) y _should_skip_crew(phase, index)
+ para resume
+
+ MODIFICAR src/api/pipeline_runner.py
+ - Instanciar e inyectar CheckpointManager y ExecutionLogger en el flow
+ - _run_flow_sync() acepta resume_from: tuple[str, int] | None
+ - En crash: guardar checkpoint con status="failed" antes de propagar
+ excepcion
+ - Nuevo endpoint: POST /sessions/{id}/resume-checkpoint relanza el flow
+ desde el ultimo checkpoint
+
+ MODIFICAR src/infrastructure/events/agent_detail_listener.py
+ - Doble path: contenido COMPLETO va a ExecutionLogger, contenido truncado
+  va a WS
+
+ 1.6 Endpoint de resume
+
+ MODIFICAR src/api/routers/pipeline.py
+ - Agregar POST /sessions/{session_id}/resume-checkpoint
+ - Diferente de resume normal (que solo despausa): este relanza el flow
+ completo con skip logic
+
+ ---
+ Ronda 2: Approval Gates (Human-in-the-Loop)
+
+ Objetivo: El usuario aprueba, rechaza o sugiere cambios antes de cada
+ fase. Similar a Claude Code.
+
+ 2.1 Migration 004
+
+ CREAR
+ src/infrastructure/database/migrations/versions/004_add_approval_gates.py
+
+ CREATE TABLE approval_gates (
+     id SERIAL PRIMARY KEY,
+     session_id VARCHAR(36) REFERENCES pipeline_sessions(session_id),
+     phase_name VARCHAR(50) NOT NULL,
+     gate_type VARCHAR(20) DEFAULT 'phase',  -- phase | analyst_question |
+  file_review | gap_review
+     status VARCHAR(20) DEFAULT 'pending',    -- pending | approved |
+ rejected | modified
+     description VARCHAR(500),
+     context_json JSONB DEFAULT '{}',
+     user_comment TEXT,
+     decided_at TIMESTAMPTZ,
+     created_at TIMESTAMPTZ DEFAULT now()
+ );
+
+ 2.2 ApprovalGateController
+
+ CREAR src/infrastructure/approval/__init__.py
+ CREAR src/infrastructure/approval/gate_controller.py
+
+ class ApprovalGateController:
+     """Bloquea el sync thread hasta que el usuario responda."""
+
+     request_approval(phase_name, description, context) -> (decision,
+ comment)
+     # 1. Crea fila en approval_gates (via run_coroutine_threadsafe)
+     # 2. Broadcast WS event "approval_request"
+     # 3. Bloquea en threading.Event.wait(timeout=3600)
+     # 4. Retorna (decision, comment)
+
+     submit_decision(gate_id, decision, comment=None)
+     # Llamado desde async API cuando el usuario responde
+     # Setea el threading.Event para desbloquear
+
+ 2.3 Integracion en flow.py
+
+ MODIFICAR src/flow.py
+ - Agregar gate_controller: ApprovalGateController al flow
+ - Antes de cada fase:
+ decision, comment = self.gate_controller.request_approval(
+     "setup_governance",
+     "Fase Gobierno: CTO define stack, PO prioriza backlog, PM planifica
+ sprint.",
+     context={"agents": ["agent_005", "agent_003", "agent_004"]}
+ )
+ if decision == "reject": return "governance_ready"  # skip
+ if decision == "modify":
+     self.state.project_description += f"\n\n[Feedback]: {comment}"
+
+ 2.4 Nuevos endpoints
+
+ MODIFICAR src/api/routers/pipeline.py
+ - POST /sessions/{id}/approve — submitir decision del usuario
+ - GET /sessions/{id}/gates — listar todas las gates de una sesion
+ - GET /sessions/{id}/gates/pending — obtener gate pendiente actual
+
+ 2.5 Frontend
+
+ MODIFICAR apps/web/src/types/agent.ts
+ - Agregar interface ApprovalGate
+
+ MODIFICAR apps/web/src/services/websocket.ts
+ - Agregar evento "approval_request"
+
+ MODIFICAR apps/web/src/hooks/useWebSocket.ts
+ - Handler para approval_request
+
+ MODIFICAR apps/web/src/services/api.ts
+ - submitApproval(sessionId, gateId, decision, comment)
+ - fetchPendingGate(sessionId)
+
+ MODIFICAR apps/web/src/components/dashboard/PipelineChat.tsx
+ - Cuando llega approval_request: renderizar inline card con:
+   - Descripcion de la fase
+   - Agentes que van a ejecutar
+   - Botones: [Aprobar] [Rechazar] [Sugerir Cambios]
+   - Text area opcional para comentarios
+
+ ---
+ Ronda 3: Visibilidad Completa + Monitor de Tokens
+
+ Objetivo: Ver todo lo que hacen los agentes. Controlar el gasto.
+
+ 3.1 Endpoints de logs
+
+ MODIFICAR src/api/routers/pipeline.py
+ - GET /sessions/{id}/execution-logs — paginado, filtrable por event_type,
+  agent_id, phase
+ - GET /sessions/{id}/execution-logs/{log_id} — detalle completo
+ - GET /sessions/{id}/token-summary — agregado por agente, fase, modelo
+ - GET /sessions/{id}/execution-logs/export — descarga JSON/MD completo
+
+ 3.2 Dual-path en agent_detail_listener
+
+ MODIFICAR src/infrastructure/events/agent_detail_listener.py
+ - LLM responses: contenido COMPLETO a ExecutionLogger, preview truncado a
+  WS
+ - Tool calls: args y output completos a ExecutionLogger, truncado a WS
+ - Agregar flag has_full_content: true en el WS event para que el frontend
+  sepa que puede expandir
+
+ 3.3 Frontend — TokenMonitor
+
+ CREAR apps/web/src/components/dashboard/TokenMonitor.tsx
+ - Total tokens (input + output) de la sesion
+ - Breakdown por agente (lista ordenada)
+ - Breakdown por modelo (Opus vs Sonnet)
+ - Costo estimado (pricing por token)
+ - Update en tiempo real via agent_log WS events
+
+ MODIFICAR apps/web/src/components/dashboard/AgentActivityPanel.tsx
+ - Integrar TokenMonitor como seccion colapsable
+ - Events con has_full_content muestran boton "Ver completo" que llama al
+ endpoint de detalle
+
+ ---
+ Ronda 4: Dry-Run / Simulacion
+
+ Objetivo: Validar el flujo completo sin gastar tokens caros.
+
+ 4.1 Tres modos
+
+ ┌─────────┬────────────────────────┬───────┬─────────────────────────┐
+ │  Modo   │          LLM           │ Costo │           Uso           │
+ ├─────────┼────────────────────────┼───────┼─────────────────────────┤
+ │ normal  │ Opus 4.6 + Sonnet 4.6  │ $$$   │ Produccion              │
+ ├─────────┼────────────────────────┼───────┼─────────────────────────┤
+ │ dry_run │ Ollama local o Gemini  │ ~$0   │ Validar calidad con LLM │
+ │         │ Flash                  │       │  barato                 │
+ ├─────────┼────────────────────────┼───────┼─────────────────────────┤
+ │ mock    │ Sin LLM, respuestas    │ $0    │ Validar flujo mecanico  │
+ │         │ template               │       │                         │
+ └─────────┴────────────────────────┴───────┴─────────────────────────┘
+
+ 4.2 Cambios en LLM config
+
+ MODIFICAR src/infrastructure/llm_config.py
+
+ def get_llm_for_agent(agent_id: str, mode: str = "normal") -> LLM:
+     if mode == "mock":
+         return get_mock_llm()
+     if mode == "dry_run":
+         return get_cheap_llm()
+     # normal: usa mapa existente
+     if AGENT_LLM_MAP.get(agent_id) == "sonnet":
+         return get_sonnet_llm()
+     return get_opus_llm()
+
+ def get_cheap_llm() -> LLM:
+     return LLM(model="ollama/llama3.1", temperature=0.3, max_tokens=2048)
+     # Alternativa: "gemini/gemini-2.0-flash"
+
+ def get_mock_llm() -> LLM:
+     # Usar LiteLLM mock provider que retorna respuestas template
+     return LLM(model="openai/gpt-3.5-turbo", temperature=0,
+ max_tokens=512)
+
+ 4.3 Mock Provider (modo $0)
+
+ CREAR src/infrastructure/llm/mock_provider.py
+ - Diccionario de respuestas template por agent_id
+ - Cada template es un output minimo pero valido para que el flujo
+ continue
+ - Ejemplo: agent_005 retorna un SAD minimo, agent_003 retorna un backlog
+ de 3 historias
+
+ 4.4 Integracion
+
+ MODIFICAR src/flow.py
+ - _run_crew() lee self.state.pipeline_mode y pasa a get_llm_for_agent()
+ - Cada crew recibe el LLM correcto segun el modo
+
+ MODIFICAR src/api/routers/pipeline.py
+ - POST /sessions/{id}/start acepta parametro mode: "normal" | "dry_run" |
+  "mock"
+ - El mode se guarda en PipelineSession.pipeline_mode y en
+ FlowState.pipeline_mode
+
+ MODIFICAR apps/web/src/components/dashboard/PipelineChat.tsx
+ - Dropdown en la seccion de setup: Modo: [Normal] [Dry-Run (LLM barato)]
+ [Mock (sin LLM)]
+ - Badge visible durante ejecucion indicando el modo activo
+
+ ---
+ Ronda 5: Interaccion del Functional Analyst + Revision de Archivos
+
+ Objetivo: El analista funcional usa el chat para consultar. Los archivos
+ se revisan antes de escribirse.
+
+ 5.1 Functional Analyst — Fix minimo
+
+ MODIFICAR src/flow.py — En run_discovery():
+ # Inyectar los requerimientos completos como input del crew
+ inputs["user_requirements"] = self.state.project_description
+
+ MODIFICAR src/crews/layer_04_discovery/agent_008_functional_analyst/confi
+ g/tasks.yaml
+ - Agregar {user_requirements} en la descripcion de cada task para que el
+ agente vea el brief completo
+
+ 5.2 Functional Analyst — Interaccion via chat
+
+ MODIFICAR src/infrastructure/tools/client_platform_api_tool.py
+ - Accion send_question: usa ApprovalGateController.request_approval() con
+  gate_type="analyst_question"
+ - La pregunta se postea como mensaje del agente en el chat
+ - El pipeline bloquea hasta que el usuario responde
+ - La respuesta del usuario se retorna al agente
+
+ 5.3 Revision de archivos (batch por fase)
+
+ CREAR src/infrastructure/approval/file_reviewer.py
+
+ En lugar de bloquear por cada archivo individual (muy lento), usa review
+ por lote al final de cada fase:
+
+ class FileReviewer:
+     pending_files: dict[str, str] = {}  # path -> content
+
+     def queue_file(self, path, content):
+         """Acumula archivos sin escribirlos."""
+         self.pending_files[path] = content
+
+     def request_batch_review(self) -> dict[str, str]:
+         """Envia todos los archivos pendientes para revision."""
+         # Usa ApprovalGateController con gate_type="file_review"
+         # context_json contiene la lista de archivos con previews
+         # Retorna archivos aprobados (posiblemente editados)
+
+ MODIFICAR src/infrastructure/tools/file_writer_tool.py
+ - Si FileReviewer esta activo, rutear escrituras a queue_file() en vez de
+  escribir directo
+
+ MODIFICAR src/flow.py
+ - Al final de cada fase, llamar file_reviewer.request_batch_review()
+ - Los archivos aprobados se escriben al disco
+
+ MODIFICAR apps/web/src/components/dashboard/PipelineChat.tsx
+ - Gate type file_review: muestra lista de archivos con preview
+ - Click en archivo: expande contenido con syntax highlighting
+ - Botones: [Aprobar Todos] [Rechazar] [Editar archivo individual]
+
+ ---
+ Archivos criticos (resumen total)
+
+ ┌───────┬──────────────────────────────────────────────────────┬─────┐
+ │ Accio │                       Archivo                        │ Ron │
+ │   n   │                                                      │ da  │
+ ├───────┼──────────────────────────────────────────────────────┼─────┤
+ │ CREAR │ src/infrastructure/database/migrations/versions/003_ │ 1   │
+ │       │ add_checkpoints_and_execution_logs.py                │     │
+ ├───────┼──────────────────────────────────────────────────────┼─────┤
+ │ CREAR │ src/infrastructure/checkpoint/__init__.py +          │ 1   │
+ │       │ manager.py                                           │     │
+ ├───────┼──────────────────────────────────────────────────────┼─────┤
+ │ CREAR │ src/infrastructure/logging/__init__.py +             │ 1   │
+ │       │ execution_logger.py                                  │     │
+ ├───────┼──────────────────────────────────────────────────────┼─────┤
+ │ CREAR │ src/infrastructure/database/migrations/versions/004_ │ 2   │
+ │       │ add_approval_gates.py                                │     │
+ ├───────┼──────────────────────────────────────────────────────┼─────┤
+ │ CREAR │ src/infrastructure/approval/__init__.py +            │ 2   │
+ │       │ gate_controller.py                                   │     │
+ ├───────┼──────────────────────────────────────────────────────┼─────┤
+ │ CREAR │ apps/web/src/components/dashboard/TokenMonitor.tsx   │ 3   │
+ ├───────┼──────────────────────────────────────────────────────┼─────┤
+ │ CREAR │ src/infrastructure/llm/mock_provider.py              │ 4   │
+ ├───────┼──────────────────────────────────────────────────────┼─────┤
+ │ CREAR │ src/infrastructure/approval/file_reviewer.py         │ 5   │
+ ├───────┼──────────────────────────────────────────────────────┼─────┤
+ │ MODIF │ src/infrastructure/database/models.py                │ 1,  │
+ │ ICAR  │                                                      │ 2   │
+ ├───────┼──────────────────────────────────────────────────────┼─────┤
+ │ MODIF │ src/state.py                                         │ 1   │
+ │ ICAR  │                                                      │     │
+ ├───────┼──────────────────────────────────────────────────────┼─────┤
+ │       │                                                      │ 1,  │
+ │ MODIF │ src/flow.py                                          │ 2,  │
+ │ ICAR  │                                                      │ 4,  │
+ │       │                                                      │ 5   │
+ ├───────┼──────────────────────────────────────────────────────┼─────┤
+ │ MODIF │ src/api/pipeline_runner.py                           │ 1,  │
+ │ ICAR  │                                                      │ 2   │
+ ├───────┼──────────────────────────────────────────────────────┼─────┤
+ │ MODIF │                                                      │ 1,  │
+ │ ICAR  │ src/api/routers/pipeline.py                          │ 2,  │
+ │       │                                                      │ 3   │
+ ├───────┼──────────────────────────────────────────────────────┼─────┤
+ │ MODIF │ src/infrastructure/tools/file_writer_tool.py         │ 1,  │
+ │ ICAR  │                                                      │ 5   │
+ ├───────┼──────────────────────────────────────────────────────┼─────┤
+ │ MODIF │ src/infrastructure/events/agent_detail_listener.py   │ 1,  │
+ │ ICAR  │                                                      │ 3   │
+ ├───────┼──────────────────────────────────────────────────────┼─────┤
+ │ MODIF │ src/infrastructure/llm_config.py                     │ 4   │
+ │ ICAR  │                                                      │     │
+ ├───────┼──────────────────────────────────────────────────────┼─────┤
+ │ MODIF │ src/infrastructure/tools/client_platform_api_tool.py │ 5   │
+ │ ICAR  │                                                      │     │
+ ├───────┼──────────────────────────────────────────────────────┼─────┤
+ │ MODIF │ src/crews/layer_04_discovery/agent_008_functional_an │ 5   │
+ │ ICAR  │ alyst/config/tasks.yaml                              │     │
+ ├───────┼──────────────────────────────────────────────────────┼─────┤
+ │       │                                                      │ 2,  │
+ │ MODIF │ apps/web/src/components/dashboard/PipelineChat.tsx   │ 3,  │
+ │ ICAR  │                                                      │ 4,  │
+ │       │                                                      │ 5   │
+ ├───────┼──────────────────────────────────────────────────────┼─────┤
+ │ MODIF │ apps/web/src/types/agent.ts                          │ 2   │
+ │ ICAR  │                                                      │     │
+ ├───────┼──────────────────────────────────────────────────────┼─────┤
+ │ MODIF │                                                      │ 2,  │
+ │ ICAR  │ apps/web/src/services/api.ts                         │ 3,  │
+ │       │                                                      │ 4   │
+ ├───────┼──────────────────────────────────────────────────────┼─────┤
+ │ MODIF │ apps/web/src/services/websocket.ts                   │ 2   │
+ │ ICAR  │                                                      │     │
+ ├───────┼──────────────────────────────────────────────────────┼─────┤
+ │ MODIF │ apps/web/src/hooks/useWebSocket.ts                   │ 2   │
+ │ ICAR  │                                                      │     │
+ ├───────┼──────────────────────────────────────────────────────┼─────┤
+ │ MODIF │ apps/web/src/components/dashboard/AgentActivityPanel │ 3   │
+ │ ICAR  │ .tsx                                                 │     │
+ └───────┴──────────────────────────────────────────────────────┴─────┘
+
+ ---
+ Verificacion
+
+ Ronda 1 (Checkpoint + Log + Isolation)
+
+ 1. make migrate — verificar migration 003 corre sin errores
+ 2. Iniciar pipeline en modo mock → verificar que pipeline_checkpoints se
+ llena despues de cada crew
+ 3. Matar el proceso mid-pipeline → POST /resume-checkpoint → verificar
+ que resume desde la fase correcta
+ 4. Verificar que pipeline_execution_logs tiene entradas completas sin
+ truncar
+ 5. Verificar que NINGUN archivo se escribe fuera de root_folder
+
+ Ronda 2 (Approval Gates)
+
+ 1. make migrate — verificar migration 004
+ 2. Iniciar pipeline → verificar que se pausa antes de cada fase con WS
+ event approval_request
+ 3. En el frontend: aprobar → verificar que la fase ejecuta
+ 4. Rechazar → verificar que la fase se salta
+ 5. Sugerir cambios → verificar que el comment se agrega al context
+
+ Ronda 3 (Visibilidad)
+
+ 1. GET /execution-logs retorna logs paginados con contenido completo
+ 2. GET /token-summary retorna agregados correctos
+ 3. TokenMonitor en el frontend actualiza en tiempo real
+ 4. Click "Ver completo" en un evento carga el contenido sin truncar
+
+ Ronda 4 (Dry-Run)
+
+ 1. Iniciar con mode="mock" → pipeline completo en <30 segundos, 0 tokens
+ consumidos
+ 2. Iniciar con mode="dry_run" → pipeline usa LLM barato, outputs
+ razonables
+ 3. Verificar que checkpoints y approval gates funcionan igual en todos
+ los modos
+
+ Ronda 5 (Analyst + File Review)
+
+ 1. El Functional Analyst ve los requerimientos del brief en su task
+ 2. Si usa ClientPlatformAPITool.send_question, la pregunta aparece en el
+ chat
+ 3. El usuario responde y el agente recibe la respuesta
+ 4. Al final de cada fase, si hubo archivos generados, aparece la revision
+  por lote
+ 5. Aprobar/rechazar/editar archivos funciona correctamente
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+ Claude has written up a plan and is ready to execute. Would you like to
+ proceed?
+
+ ❯ 1. Yes, clear context (52% used) and bypass permissions
+   2. Yes, and bypass permissions
+   3. Yes, manually approve edits
+   4. Type here to tell Claude what to change
+
+ ctrl-g to edit in Vim · ~/.claude/plans/warm-zooming-cake.md

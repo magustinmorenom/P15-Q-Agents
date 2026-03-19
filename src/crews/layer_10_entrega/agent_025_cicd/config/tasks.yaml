@@ -1,0 +1,103 @@
+diagnose_build:
+  description: >
+    Analizar y diagnosticar un build failure en el pipeline CI/CD.
+    Cuando un build falla, realizar las siguientes acciones:
+
+    1. OBTENER LOGS: Leer los logs completos del build fallido
+    2. CLASIFICAR FALLO: Determinar tipo de fallo:
+       - Compilation error (sintaxis, tipos, imports)
+       - Test failure (unit, integration, e2e)
+       - Lint/format violation
+       - Dependency resolution (package install failed)
+       - Docker build failure (Dockerfile, layer cache)
+       - Infrastructure (out of memory, disk space, timeout)
+    3. IDENTIFICAR ROOT CAUSE: Para cada tipo, buscar la causa raiz
+       - Para test failure: que test fallo, en que assertion, diff expected vs actual
+       - Para dependency: que package fallo, version conflict
+       - Para Docker: que layer fallo, que comando
+    4. PROPONER FIX: Solucion concreta para cada problema encontrado
+    5. DETERMINAR CULPRIT: Que commit introdujo el problema (git bisect logic)
+
+    Leer logs con file_read, analizar con code_interpreter,
+    verificar git history con git_tool.
+  expected_output: >
+    Diagnostico de build failure con:
+    - build_id y pipeline name
+    - Tipo de fallo clasificado
+    - Root cause con evidencia (archivo, linea, log excerpt)
+    - Commit que introdujo el problema (sha + author + message)
+    - Fix propuesto con detalle
+    - Estimacion de tiempo de fix
+    - Si es flaky test: marcarlo como tal con evidencia
+  agent: cicd
+
+manage_deploy:
+  description: >
+    Gestionar el deploy de una version a staging o produccion.
+    Seguir el proceso de deploy definido paso a paso:
+
+    DEPLOY A STAGING:
+    1. Verificar que build esta green
+    2. Verificar que todas las migraciones estan aprobadas (agent_019)
+    3. Build Docker image con tag de version
+    4. Push image a registry
+    5. Deploy a staging environment
+    6. Ejecutar health checks post-deploy
+    7. Ejecutar smoke tests en staging
+    8. Si todo pasa: marcar como ready for production review
+
+    DEPLOY A PRODUCCION:
+    1. Verificar GO del Release Validation Agent (agent_026)
+    2. Verificar que staging esta estable (>1h sin incidentes)
+    3. Crear backup/snapshot del estado actual
+    4. Deploy con zero-downtime strategy (blue-green o rolling)
+    5. Ejecutar health checks cada 30 segundos por 5 minutos
+    6. Si health check falla: ejecutar rollback automatico
+    7. Si todo pasa: notificar exito via message_bus
+
+    Usar docker_tool para builds e imagenes, health_check_tool para
+    verificaciones, git_tool para tagging.
+  expected_output: >
+    Reporte de deploy con:
+    - Version desplegada y environment
+    - Cada paso ejecutado con status (PASS/FAIL)
+    - Health check results post-deploy
+    - Smoke test results (si staging)
+    - Tiempo total de deploy
+    - Si fallo: en que paso, rollback ejecutado (si/no)
+    - Docker image tag y digest
+    - Git tag creado
+  agent: cicd
+
+execute_rollback:
+  description: >
+    Ejecutar rollback cuando health checks fallan post-deploy o cuando
+    se detecta un problema critico en produccion.
+
+    Proceso de rollback:
+    1. DETECTAR: Health check falla o alerta critica recibida
+    2. DECIDIR: Verificar que rollback es la accion correcta
+       - Si es config issue: fix config, no rollback
+       - Si es code issue: rollback
+       - Si es infrastructure: fix infra, no rollback
+    3. EJECUTAR:
+       - Obtener version anterior estable (last known good)
+       - Deploy de version anterior con misma estrategia
+       - Ejecutar health checks de la version anterior
+    4. VERIFICAR: Confirmar que el servicio esta estable
+    5. NOTIFICAR: Publicar via message_bus que se ejecuto rollback
+    6. POST-MORTEM: Documentar que fallo, por que, y como prevenir
+
+    El rollback debe completarse en menos de 5 minutos.
+    Siempre mantener la version anterior disponible para rollback inmediato.
+  expected_output: >
+    Reporte de rollback con:
+    - Trigger: que causo el rollback (health check, alerta, manual)
+    - Version que fallo y version a la que se volvio
+    - Tiempo de ejecucion del rollback
+    - Health check results post-rollback
+    - Impacto: downtime total (si hubo)
+    - Root cause preliminar del fallo
+    - Action items para prevenir recurrencia
+    - Notification status (quien fue notificado)
+  agent: cicd

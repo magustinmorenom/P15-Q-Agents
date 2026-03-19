@@ -1,0 +1,59 @@
+route_messages:
+  description: >
+    Enrutar mensajes entre agentes de la fabrica y el cliente, seleccionando
+    el canal apropiado para cada comunicacion. Para cada mensaje saliente:
+
+    1. Identificar el tipo de mensaje (pregunta, entregable, notificacion,
+       solicitud de aprobacion)
+    2. Seleccionar canal segun tipo y urgencia:
+       - Telegram: preguntas urgentes, notificaciones criticas
+       - Email: entregables formales, resúmenes, documentacion
+       - Plataforma: items que requieren adjuntos o revision detallada
+    3. Verificar rate limit: maximo 5 mensajes/hora al cliente salvo emergencia
+    4. Verificar horario de contacto (9:00-18:00 zona del cliente)
+    5. Si fuera de horario, encolar con prioridad para siguiente ventana
+    6. Enviar y registrar en context manager
+
+    Para cada mensaje entrante del cliente:
+    1. Parsear contenido: detectar aprobaciones, rechazos, cambios, preguntas
+    2. Extraer entidades: IDs de historias, nombres de modulos, fechas
+    3. Clasificar urgencia (alta, media, baja)
+    4. Enrutar al agente solicitante via message bus
+    5. Confirmar recepcion al cliente
+  expected_output: >
+    Reporte de enrutamiento con:
+    - messages_sent: lista de mensajes enviados con canal, timestamp, status
+    - messages_received: lista de mensajes recibidos parseados con clasificacion
+    - rate_limit_status: mensajes restantes en la ventana actual
+    - queued_messages: mensajes encolados para siguiente ventana horaria
+    - routing_log: traza completa de cada mensaje con origen, destino, canal
+  agent: client_interface
+
+track_responses:
+  description: >
+    Monitorear tiempos de respuesta del cliente y escalar cuando no hay
+    respuesta dentro del SLA esperado. Para cada mensaje enviado al cliente:
+
+    1. Registrar timestamp de envio y tipo de respuesta esperada
+    2. Definir SLA segun tipo:
+       - Pregunta simple: 4 horas
+       - Aprobacion de entregable: 24 horas
+       - Solicitud de informacion: 8 horas
+       - Feedback de sprint review: 48 horas
+    3. Si no hay respuesta al 50% del SLA: enviar reminder amigable
+    4. Si no hay respuesta al 100% del SLA: escalar al Project Manager
+    5. Si no hay respuesta al 150% del SLA: marcar como blocker
+
+    Mantener dashboard de metricas de respuesta:
+    - Tiempo promedio de respuesta por tipo
+    - Tasa de respuesta (respondidos vs total)
+    - Items actualmente esperando respuesta
+    - Historial de escalamientos
+  expected_output: >
+    Reporte de tracking con:
+    - pending_responses: items esperando respuesta con tiempo transcurrido
+    - escalations: items escalados con motivo y destinatario
+    - response_metrics: tiempo promedio, tasa de respuesta, tendencia
+    - blockers: items marcados como bloqueantes por falta de respuesta
+    - actions_taken: reminders enviados, escalamientos realizados
+  agent: client_interface

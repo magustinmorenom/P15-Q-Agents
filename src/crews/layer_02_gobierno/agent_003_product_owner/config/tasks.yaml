@@ -1,0 +1,91 @@
+prioritize_backlog:
+  description: >
+    Evaluar y priorizar todas las historias de usuario del backlog usando
+    el framework WSJF (Weighted Shortest Job First). Para cada historia:
+
+    1. Evaluar Business Value (1-10): Impacto en el negocio
+    2. Evaluar Time Criticality (1-10): Urgencia temporal
+    3. Evaluar Risk Reduction (1-10): Reduccion de riesgo/oportunidad
+    4. Estimar Job Size (1-10): Esfuerzo relativo de implementacion
+    5. Calcular WSJF = (Business Value + Time Criticality + Risk Reduction) / Job Size
+
+    Ordenar el backlog por WSJF descendente. Justificar cada score con
+    una oracion. Publicar backlog re-priorizado via message_bus al
+    Orchestrator.
+
+    Usar backlog_manager_api para leer y actualizar items.
+    Usar context_manager_api para leer historias de usuario del contexto.
+  expected_output: >
+    Backlog priorizado con estructura por historia:
+    - story_id, title
+    - business_value (1-10) con justificacion
+    - time_criticality (1-10) con justificacion
+    - risk_reduction (1-10) con justificacion
+    - job_size (1-10) con justificacion
+    - wsjf_score calculado
+    - ranking en el backlog
+    Ordenado de mayor a menor WSJF.
+  agent: product_owner
+
+write_acceptance_criteria:
+  description: >
+    Para cada historia de usuario priorizada, escribir criterios de
+    aceptacion en formato Given-When-Then (Gherkin). Cada historia debe
+    tener entre 3 y 8 criterios que cubran:
+
+    - Happy path (flujo principal)
+    - Al menos 2 caminos alternativos
+    - Al menos 1 caso de error/excepcion
+    - Validaciones de datos (inputs validos e invalidos)
+    - Edge cases relevantes
+
+    Cada criterio debe ser:
+    - Especifico: sin ambiguedades
+    - Testeable: se puede verificar automaticamente
+    - Independiente: no depende de otros criterios para validarse
+    - Trazable: referencia la historia de usuario de origen
+
+    Guardar los criterios via file_writer en el directorio de contexto
+    correspondiente al modulo.
+  expected_output: >
+    Archivo markdown por historia con estructura:
+    - Historia: ID y titulo
+    - Criterios de aceptacion numerados (AC-001, AC-002, ...)
+    - Cada criterio en formato:
+      Given [contexto/precondicion]
+      When [accion del usuario/sistema]
+      Then [resultado esperado]
+    - Minimo 3 criterios, maximo 8
+    - Cobertura: happy path, alternativas, errores, edge cases
+  agent: product_owner
+
+validate_release:
+  description: >
+    Validar una release contra sus criterios de aceptacion. Para cada
+    modulo incluido en la release:
+
+    1. Leer los criterios de aceptacion del modulo
+    2. Verificar que cada criterio tiene evidencia de cumplimiento
+       (test pasando, screenshot, log, o demo)
+    3. Clasificar cada criterio como: PASS, FAIL, o NOT_TESTED
+    4. Calcular porcentaje de cumplimiento
+
+    Decision:
+    - 100% PASS: APPROVED — release puede proceder
+    - >= 90% PASS con 0 FAIL criticos: APPROVED_WITH_NOTES
+    - < 90% PASS o algun FAIL critico: REJECTED — vuelve a desarrollo
+
+    Publicar resultado via message_bus al Orchestrator y al equipo
+    de entrega (Layer 10).
+  expected_output: >
+    Reporte de validacion con estructura:
+    - release_id y version
+    - modulos incluidos
+    - por cada modulo:
+      - criterios evaluados con resultado (PASS/FAIL/NOT_TESTED)
+      - evidencia asociada a cada criterio
+    - porcentaje de cumplimiento global
+    - decision: APPROVED, APPROVED_WITH_NOTES, o REJECTED
+    - notas y observaciones
+    - fecha de validacion
+  agent: product_owner

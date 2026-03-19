@@ -1,0 +1,135 @@
+review_pr:
+  description: >
+    Revisar un Pull Request contra todos los criterios de calidad.
+    Proceso de revision:
+
+    1. Leer PR description completa:
+       - Que historia implementa (US-NNN)
+       - Que ACs cubre
+       - Que artefactos referencia (BR, UC, WF, CS)
+    2. Leer el contexto de la historia:
+       - ACs del PO (se cumplen todos?)
+       - Contratos del SA (se respetan interfaces?)
+       - Business Rules (se implementan correctamente?)
+       - Design Specs CS-NNN (se usan tokens correctos?)
+    3. Revisar diff del PR archivo por archivo:
+       a. Arquitectura:
+          - Se respeta el patron definido (repository, service, controller)?
+          - Los contratos del SA se implementan correctamente?
+          - No hay imports circulares ni dependencias prohibidas?
+       b. Estandares de codigo:
+          - Naming conventions seguidas?
+          - Funciones < 30 lineas?
+          - Archivos < 300 lineas?
+          - DRY: no hay logica duplicada?
+          - Nesting < 3 niveles?
+       c. Seguridad:
+          - No hay secrets hardcodeados?
+          - Inputs validados y sanitizados?
+          - SQL injection protegido (parameterized queries)?
+          - XSS protegido (output encoding)?
+          - Auth/authz aplicados en endpoints protegidos?
+       d. Performance:
+          - No hay N+1 queries?
+          - Queries con indices adecuados?
+          - No hay loops innecesarios sobre grandes datasets?
+       e. Tests:
+          - Cada AC tiene al menos 1 test?
+          - Coverage del modulo >= 80%?
+          - Tests con assertions significativas?
+       f. Design System:
+          - Componentes usan tokens del DS (no hardcoded)?
+          - Componentes siguen specs CS-NNN?
+          - Estados de componentes implementados?
+
+    Documentar cada hallazgo con archivo:linea y severidad.
+  expected_output: >
+    Revision completa con:
+    - pr_summary: resumen del PR revisado
+    - story_compliance: ACs cumplidos/total
+    - architecture_compliance: contratos respetados (si/no con detalle)
+    - findings: lista de hallazgos con:
+      - file:line, severity (critical, major, minor, info)
+      - description, suggested_fix, reference
+    - security_findings: hallazgos de seguridad especificos
+    - test_coverage_adequate: si/no con detalle
+    - design_system_compliance: si/no con detalle
+  agent: code_reviewer
+
+provide_feedback:
+  description: >
+    Generar feedback accionable y preciso para el Code Generator basado
+    en los hallazgos de la revision. Para cada hallazgo:
+
+    1. Formato estandar de feedback:
+       ```
+       [SEVERITY] file:line — Descripcion del problema
+       Solucion sugerida: como arreglarlo
+       Referencia: estandar o spec violada
+       ```
+    2. Severidades:
+       - CRITICAL: vulnerabilidad de seguridad, datos expuestos, crash potential
+         → DEBE corregirse antes de merge
+       - MAJOR: violacion de arquitectura, contrato roto, logica incorrecta
+         → DEBE corregirse antes de merge
+       - MINOR: violacion de estandar de codigo, naming, estilo
+         → DEBERIA corregirse, no bloquea merge
+       - INFO: sugerencia de mejora, optimizacion posible
+         → Opcional, para mejorar calidad
+    3. Para cada feedback:
+       - Ser especifico: archivo exacto, linea exacta
+       - Dar solucion: no solo decir que esta mal, sino como arreglarlo
+       - Dar referencia: a que estandar/spec/contrato se refiere
+       - Ser constructivo: el objetivo es mejorar, no criticar
+
+    4. Agrupar feedback por archivo para facilitar correccion.
+    5. Priorizar: CRITICAL primero, luego MAJOR, MINOR, INFO.
+
+    Publicar feedback al Code Generator via message bus.
+  expected_output: >
+    Feedback estructurado con:
+    - total_findings: count por severidad
+    - feedback_items: lista ordenada por severidad con:
+      - severity, file, line, description, suggested_fix, reference
+    - grouped_by_file: feedback agrupado por archivo
+    - blocking_issues: count de issues que bloquean merge
+    - summary: resumen ejecutivo del estado del PR
+  agent: code_reviewer
+
+make_decision:
+  description: >
+    Tomar la decision final sobre el PR basado en la revision y el
+    feedback generado. Las decisiones posibles son:
+
+    1. APPROVE:
+       - Condiciones: zero CRITICAL, zero MAJOR, <= 5 MINOR
+       - Accion: marcar PR como approved, notificar para merge
+       - Mensaje: "PR aprobado. [N] suggestions menores incluidas."
+
+    2. REQUEST_CHANGES:
+       - Condiciones: >= 1 MAJOR o > 5 MINOR (pero zero CRITICAL)
+       - Accion: marcar PR como request_changes, enviar feedback
+       - Mensaje: "PR requiere cambios. [N] issues a corregir."
+       - El Code Generator debe corregir y re-solicitar review
+
+    3. REJECT:
+       - Condiciones: >= 1 CRITICAL (seguridad, datos) o problemas
+         fundamentales de arquitectura que requieren rediseno
+       - Accion: marcar PR como rejected, notificar con urgencia
+       - Mensaje: "PR rechazado por [razon]. Requiere rediseno."
+       - Escalar al Solution Architect si es problema de arquitectura
+
+    Registrar decision en context manager con justificacion.
+    Notificar al Code Generator y al Project Manager.
+    Si es REJECT, notificar tambien al Solution Architect.
+  expected_output: >
+    Decision de review con:
+    - decision: APPROVE | REQUEST_CHANGES | REJECT
+    - justification: razon de la decision
+    - blocking_issues_count: numero de issues bloqueantes
+    - minor_issues_count: numero de issues menores
+    - message_to_code_generator: mensaje accionable
+    - next_steps: que debe hacer el Code Generator
+    - escalated_to: agentes notificados (si aplica)
+    - timestamp: momento de la decision
+  agent: code_reviewer

@@ -1,0 +1,130 @@
+scan_vulnerabilities:
+  description: >
+    Escanear codigo fuente en busca de vulnerabilidades de seguridad.
+    Analizar contra OWASP Top 10 y patrones comunes de vulnerabilidades.
+
+    Categorias a escanear:
+    1. INJECTION (SQL, NoSQL, OS Command, LDAP)
+       - String concatenation en queries
+       - eval(), exec(), subprocess sin sanitizacion
+       - Template injection
+    2. BROKEN AUTHENTICATION
+       - Passwords hardcodeados
+       - Tokens sin expiracion
+       - Session management debil
+    3. SENSITIVE DATA EXPOSURE
+       - Datos personales sin encriptar
+       - PII en logs
+       - Datos sensibles en URLs
+    4. BROKEN ACCESS CONTROL
+       - Falta de verificacion de roles
+       - IDOR (Insecure Direct Object Reference)
+       - Privilege escalation paths
+    5. SECURITY MISCONFIGURATION
+       - Debug mode en produccion
+       - Default credentials
+       - CORS permisivo
+    6. XSS (Cross-Site Scripting)
+       - Output sin sanitizar
+       - innerHTML sin escape
+    7. INSECURE DESERIALIZATION
+       - pickle.loads sin validacion
+       - JSON parse sin schema validation
+
+    Leer archivos con file_read, analizar con code_interpreter.
+    Buscar CVEs conocidos con web_search si necesario.
+  expected_output: >
+    Reporte de vulnerabilidades con:
+    - Total encontradas por severidad (critical, high, medium, low, info)
+    - Lista detallada: archivo, linea, tipo OWASP, severidad, descripcion
+    - Proof of concept para cada vulnerabilidad critica/high
+    - Recomendacion de fix para cada una
+    - Prioridad de remediacion
+  agent: security
+
+audit_dependencies:
+  description: >
+    Verificar todas las dependencias del proyecto contra bases de datos
+    de vulnerabilidades conocidas (CVE, NVD, GitHub Security Advisories).
+
+    Para cada dependencia:
+    1. Obtener version actual
+    2. Buscar CVEs conocidos para esa version
+    3. Si hay CVE: determinar severidad, impacto, y fix disponible
+    4. Verificar si la vulnerabilidad aplica a nuestro uso de la libreria
+    5. Recomendar accion: upgrade, patch, remove, accept risk
+
+    Tambien verificar:
+    - Dependencias sin mantenimiento (>12 meses sin commit)
+    - Dependencias con maintainer comprometido (typosquatting, takeover)
+    - Dependencias con demasiados privilegios (fs access, network, etc.)
+
+    Leer archivos de dependencias con file_read. Buscar CVEs con web_search.
+  expected_output: >
+    Reporte de seguridad de dependencias con:
+    - Total dependencias escaneadas
+    - Dependencias con CVEs: package, version, CVE-ID, severity, fix_version
+    - Dependencias sin mantenimiento: package, last_commit_date
+    - Riesgo general: HIGH/MEDIUM/LOW
+    - Plan de remediacion priorizado
+    - Dependencias que bloquean release
+  agent: security
+
+audit_secrets:
+  description: >
+    Escanear el codebase completo en busca de secrets, credenciales,
+    tokens y claves expuestas. Incluir codigo, configuracion, scripts,
+    documentacion y git history.
+
+    Patrones a buscar:
+    1. API Keys: patrones como "AKIA...", "sk_live_...", "ghp_..."
+    2. Passwords: variables named password, passwd, secret, token con valor
+    3. Connection strings: URLs con credenciales embebidas
+    4. Private keys: archivos .pem, .key, bloques BEGIN PRIVATE KEY
+    5. JWT secrets: HMAC keys hardcodeados
+    6. Cloud credentials: AWS, GCP, Azure access keys
+    7. Database credentials: passwords en config files
+    8. Webhook secrets: tokens de integracion
+
+    Escanear tambien git history (git_tool) para secrets que fueron
+    commiteados y luego removidos (siguen en history).
+
+    Verificar que .gitignore incluye patrones de archivos sensibles
+    (.env, *.pem, *.key, credentials.json).
+  expected_output: >
+    Reporte de secrets con:
+    - Total secrets encontrados por tipo
+    - Lista detallada: archivo, linea, tipo de secret, valor parcial (masked)
+    - Secrets en git history (commiteados previamente)
+    - Estado de .gitignore (patrones faltantes)
+    - Recomendaciones: rotar, revocar, migrar a vault
+    - Urgencia de cada item
+  agent: security
+
+generate_security_report:
+  description: >
+    Consolidar todos los hallazgos de seguridad en un reporte ejecutivo
+    para el release. Combinar vulnerabilidades de codigo, dependencias
+    y secrets en un unico documento con veredicto GO/NO GO.
+
+    El reporte debe incluir:
+    1. RESUMEN EJECUTIVO: postura general, score de seguridad, tendencia
+    2. HALLAZGOS CRITICOS: vulnerabilidades que bloquean release
+    3. HALLAZGOS IMPORTANTES: vulnerabilidades que requieren atencion
+    4. PLAN DE REMEDIACION: priorizacion y timeline para fixes
+    5. VEREDICTO: GO (sin criticos), CONDITIONAL GO (criticos con mitigacion),
+       NO GO (criticos sin mitigacion)
+    6. EXCEPCIONES ACEPTADAS: riesgos aceptados con justificacion
+
+    Publicar reporte via message_bus al Release Validation Agent.
+    Almacenar en context_manager para historico.
+  expected_output: >
+    Reporte de seguridad consolidado con:
+    - Security score (0-100)
+    - Veredicto: GO / CONDITIONAL GO / NO GO
+    - Hallazgos por severidad con estado de remediacion
+    - Plan de remediacion con fechas
+    - Excepciones aceptadas con riesgo residual
+    - Comparacion con reporte anterior (mejorando o empeorando)
+    - Firma del Security Agent (timestamp + hash)
+  agent: security

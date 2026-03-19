@@ -1,0 +1,115 @@
+compile_validations:
+  description: >
+    Recolectar el estado de validacion de todos los agentes de control para
+    el release candidate. Consultar cada agente y obtener su veredicto.
+
+    Agentes a consultar:
+    1. Agent_017 (Test Automation): Tests unitarios, integracion, e2e passing?
+    2. Agent_019 (DBA): Migraciones aprobadas? Schema consistente?
+    3. Agent_021 (Architecture Governance): ADRs cumplidos? Boundaries ok?
+    4. Agent_022 (Drift/Audit): Drift aceptable? Scope controlado?
+    5. Agent_023 (Security): Security clearance? Zero critical vulns?
+    6. Agent_014 (UI Consistency): Diseno consistente? Accesibilidad ok?
+    7. Agent_025 (CI/CD): Staging stable? Build green?
+
+    Para cada agente, registrar:
+    - Status: APPROVED / BLOCKED / PENDING / NOT_APPLICABLE
+    - Reporte asociado (ID y timestamp)
+    - Condiciones (si APPROVED con condiciones)
+    - Bloqueantes (si BLOCKED)
+
+    Usar agent_registry para consultar estado de agentes.
+    Usar context_manager para obtener reportes.
+    Usar message_bus para solicitar validaciones faltantes.
+  expected_output: >
+    Matriz de validacion consolidada con:
+    - Lista de agentes consultados con su veredicto
+    - Reportes asociados a cada validacion
+    - Bloqueantes identificados
+    - Validaciones pendientes (si alguna no respondio)
+    - Timestamp de cada validacion
+    - Coverage: % de validaciones completadas
+  agent: release_validation
+
+execute_checklist:
+  description: >
+    Ejecutar el release checklist completo verificando cada item.
+    El checklist incluye items automaticos (verificables por sistema) e
+    items manuales (requieren confirmacion de agente o humano).
+
+    CHECKLIST:
+    [ ] Build CI green para el release candidate
+    [ ] Todos los tests pasan (unit, integration, e2e)
+    [ ] Cobertura de tests >= threshold (configurable, default 80%)
+    [ ] Security scan sin vulnerabilidades criticas
+    [ ] No hay secrets expuestos
+    [ ] Dependencias sin CVEs criticos
+    [ ] Architecture governance score >= 70
+    [ ] Migraciones de DB aprobadas por DBA
+    [ ] Staging deploy exitoso
+    [ ] Staging stable por >= 1 hora
+    [ ] Health checks de staging passing
+    [ ] Smoke tests en staging passing
+    [ ] Changelog actualizado
+    [ ] Version number correcto (semver)
+    [ ] Documentacion de API actualizada
+    [ ] Rollback plan documentado y testeado
+    [ ] Feature flags configurados (si aplica)
+    [ ] Performance baseline no degradada
+
+    Para items automaticos: verificar directamente via tools.
+    Para items manuales: consultar estado via context_manager.
+    Marcar cada item como PASS/FAIL/SKIP con justificacion.
+  expected_output: >
+    Checklist ejecutado con:
+    - Cada item con status PASS/FAIL/SKIP
+    - Justificacion para cada FAIL y SKIP
+    - Porcentaje de items PASS
+    - Lista de items bloqueantes (FAIL en items criticos)
+    - Recomendaciones para items FAIL
+    - Timestamp de ejecucion
+  agent: release_validation
+
+make_go_nogo:
+  description: >
+    Tomar la decision final de GO/NO GO/CONDITIONAL GO basandose en
+    la matriz de validacion y el checklist ejecutado.
+
+    Criterios de decision:
+    GO: Todos los items criticos PASS, todos los agentes APPROVED,
+    no hay bloqueantes.
+
+    CONDITIONAL GO: Items criticos PASS pero hay items no-criticos
+    FAIL con plan de remediacion aceptado. Condiciones documentadas.
+
+    NO GO: Al menos un item critico FAIL, o un agente de control
+    BLOCKED sin mitigacion, o staging inestable.
+
+    Items criticos (NO GO si fallan):
+    - Tests passing
+    - Security sin criticos
+    - Staging stable
+    - Migraciones aprobadas
+    - Build green
+
+    Items no-criticos (CONDITIONAL GO si fallan):
+    - Documentation updated
+    - Performance baseline
+    - Feature flags
+    - Changelog
+
+    Generar documento de release con el veredicto, firmado con
+    timestamp. Publicar via message_bus al CI/CD Agent.
+    Si GO: autorizar deploy a produccion.
+    Si NO GO: listar bloqueantes y plan de remediacion.
+  expected_output: >
+    Release decision document con:
+    - Version del release
+    - Veredicto: GO / NO GO / CONDITIONAL GO
+    - Resumen de validaciones (todos los agentes)
+    - Checklist consolidado
+    - Si CONDITIONAL GO: lista de condiciones y plan
+    - Si NO GO: lista de bloqueantes y acciones requeridas
+    - Firma: timestamp + agent_id + hash del documento
+    - Next steps: deploy o fix
+  agent: release_validation

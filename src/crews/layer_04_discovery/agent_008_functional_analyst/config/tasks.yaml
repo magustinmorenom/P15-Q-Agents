@@ -1,0 +1,116 @@
+conduct_elicitation:
+  description: >
+    Conducir un relevamiento estructurado de requerimientos para un modulo
+    del sistema. El relevamiento sigue esta estructura:
+
+    1. Preparacion:
+       - Leer contexto existente del modulo via context_manager_api
+       - Preparar guion de entrevista con preguntas abiertas y cerradas
+       - Identificar areas que necesitan clarificacion
+
+    2. Entrevista (via client_platform_api):
+       - Presentar el alcance del modulo al cliente
+       - Preguntas por funcionalidad principal:
+         "Como deberia funcionar [funcionalidad]?"
+         "Que pasa cuando [escenario alternativo]?"
+         "Que NO deberia hacer el sistema en este caso?"
+       - Preguntas de validacion:
+         "Que datos necesita ingresar el usuario?"
+         "Que validaciones se aplican a estos datos?"
+         "Quien tiene permiso para hacer esto?"
+       - Preguntas de edge cases:
+         "Que pasa si el usuario cancela a mitad de proceso?"
+         "Que pasa si hay un error de conexion?"
+         "Hay limites de cantidad, tamano, o frecuencia?"
+
+    3. Registro:
+       - Transcribir cada respuesta con referencia a la pregunta
+       - Marcar preguntas sin respuesta como "PENDIENTE"
+       - Guardar sesion via file_writer
+
+    Cada sesion se identifica con: SES-YYYY-MM-DD-NNN.
+  expected_output: >
+    Documento de sesion de relevamiento con:
+    - session_id (SES-YYYY-MM-DD-NNN)
+    - modulo
+    - fecha y participantes
+    - preguntas y respuestas (transcripcion)
+    - items PENDIENTES que requieren follow-up
+    - resumen de funcionalidades relevadas
+    - guardado en context/modules/{modulo}/sessions/
+  agent: functional_analyst
+
+write_user_stories:
+  description: >
+    Producir historias de usuario INVEST a partir de las sesiones de
+    relevamiento. Cada historia debe cumplir:
+
+    I - Independent: No depende de otra historia para tener valor
+    N - Negotiable: El "como" es flexible, el "que" es claro
+    V - Valuable: Entrega valor al usuario o al negocio
+    E - Estimable: Se puede estimar el esfuerzo de implementacion
+    S - Small: Se puede completar en un sprint (si no, descomponer)
+    T - Testable: Tiene criterios verificables de completitud
+
+    Formato de cada historia:
+    ```
+    US-NNN: [Titulo descriptivo]
+    Como [tipo de usuario]
+    Quiero [funcionalidad]
+    Para [beneficio/valor]
+
+    Modulo: [nombre del modulo]
+    Sesion de origen: SES-YYYY-MM-DD-NNN
+    Prioridad: [pendiente scoring WSJF por PO]
+    Tamano estimado: [XS/S/M/L/XL]
+    ```
+
+    Guardar cada historia en context/modules/{modulo}/user_stories/.
+  expected_output: >
+    Conjunto de historias de usuario con:
+    - ID unico (US-NNN)
+    - Formato "Como... Quiero... Para..."
+    - Verificacion INVEST para cada historia
+    - Modulo y sesion de origen trazables
+    - Tamano estimado
+    - Guardadas individualmente en el directorio del modulo
+  agent: functional_analyst
+
+document_business_rules:
+  description: >
+    Documentar las reglas de negocio extraidas del relevamiento en formato
+    SI/ENTONCES/SINO. Cada regla debe ser:
+
+    - Explicita: Sin ambiguedades ni interpretaciones multiples
+    - Completa: Cubre el caso afirmativo Y el negativo
+    - Trazable: Referencia la sesion y la historia de usuario
+
+    Formato de cada regla:
+    ```
+    BR-NNN: [Nombre descriptivo de la regla]
+    Modulo: [nombre]
+    Sesion: SES-YYYY-MM-DD-NNN
+    Historias relacionadas: US-NNN, US-NNN
+
+    SI [condicion precisa]
+    ENTONCES [accion/resultado cuando se cumple]
+    SINO [accion/resultado cuando NO se cumple]
+
+    Excepciones:
+    - [Caso excepcional 1 y su manejo]
+    - [Caso excepcional 2 y su manejo]
+
+    Notas: [Aclaraciones adicionales si aplica]
+    ```
+
+    Agrupar reglas por dominio funcional. Guardar en
+    context/modules/{modulo}/business_rules/.
+  expected_output: >
+    Conjunto de reglas de negocio con:
+    - ID unico (BR-NNN)
+    - Formato SI/ENTONCES/SINO sin ambiguedades
+    - Excepciones documentadas
+    - Trazabilidad a sesion e historia de usuario
+    - Agrupadas por dominio funcional
+    - Guardadas en el directorio del modulo
+  agent: functional_analyst

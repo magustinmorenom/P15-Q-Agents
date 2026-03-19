@@ -1,0 +1,99 @@
+detect_smells:
+  description: >
+    Escanear el codebase en busca de code smells. Analizar modulos especificos
+    o el codebase completo segun el scope recibido.
+
+    Smells a detectar:
+    - Long Method (>30 lineas de logica)
+    - Large Class (>300 lineas, >10 metodos publicos)
+    - God Object (clase que hace demasiado)
+    - Feature Envy (metodo que usa mas datos de otra clase que de la propia)
+    - Data Clumps (grupos de datos que siempre aparecen juntos)
+    - Primitive Obsession (uso excesivo de tipos primitivos)
+    - Shotgun Surgery (un cambio requiere tocar muchas clases)
+    - Divergent Change (una clase cambia por multiples razones)
+    - Dead Code (codigo inalcanzable o sin uso)
+    - Duplicated Code (bloques repetidos >5 lineas)
+
+    Para cada smell detectado, calcular severidad (low, medium, high, critical)
+    basada en: frecuencia de cambio del archivo, complejidad ciclomatica, y
+    cobertura de tests actual del modulo afectado.
+
+    Leer archivos con file_read, analizar estructura con code_interpreter,
+    verificar historial de cambios con git_tool.
+  expected_output: >
+    Reporte de smells con:
+    - Total de smells detectados por severidad
+    - Lista detallada: archivo, linea, tipo de smell, severidad, descripcion
+    - Top 10 archivos con mas smells (hotspots)
+    - Refactorings sugeridos por cada smell
+    - Estimacion de esfuerzo por refactoring (S/M/L)
+    - Metricas baseline (complejidad ciclomatica, LOC, cobertura)
+  agent: refactor
+
+apply_refactoring:
+  description: >
+    Aplicar refactoring a codigo identificado con smells. Cada refactoring
+    debe seguir un patron reconocido de Martin Fowler o equivalente.
+
+    Proceso obligatorio:
+    1. Verificar que tests del modulo pasan ANTES del refactoring
+    2. Aplicar el refactoring en pasos atomicos
+    3. Verificar que tests pasan DESPUES de cada paso
+    4. Si tests fallan: revertir inmediatamente con git_tool
+    5. Documentar el cambio: que se hizo, por que, patron aplicado
+
+    Refactorings permitidos:
+    - Extract Method / Extract Function
+    - Extract Class / Move Method
+    - Rename (variable, metodo, clase)
+    - Replace Conditional with Polymorphism
+    - Introduce Parameter Object
+    - Replace Magic Number with Named Constant
+    - Remove Dead Code
+    - Simplify Conditional Expression
+    - Pull Up / Push Down Method
+
+    NUNCA cambiar comportamiento observable. NUNCA refactorizar codigo
+    que no este cubierto por tests. NUNCA refactorizar en branch de feature
+    activo — solo codigo mergeado.
+  expected_output: >
+    Resultado del refactoring:
+    - Archivos modificados con diff
+    - Patron de refactoring aplicado
+    - Tests ejecutados antes y despues (PASS/FAIL)
+    - Metricas antes y despues (complejidad, LOC, cobertura)
+    - Si revertido: razon del revert
+    - Commit message propuesto
+  agent: refactor
+
+track_tech_debt:
+  description: >
+    Mantener el registro de deuda tecnica del proyecto. Consolidar smells
+    detectados, refactorings pendientes, y metricas de calidad en un
+    registro centralizado.
+
+    Para cada item de deuda tecnica registrar:
+    - ID unico
+    - Tipo de deuda (code smell, missing test, outdated dependency, etc.)
+    - Ubicacion (archivo, modulo, bounded context)
+    - Severidad (low, medium, high, critical)
+    - Esfuerzo estimado para resolverlo
+    - Impacto si no se resuelve
+    - Sprint en que se detecto
+    - Estado (open, in_progress, resolved, accepted)
+
+    Calcular metricas agregadas: total debt items, debt por modulo,
+    trend (subiendo o bajando), velocity de resolucion.
+
+    Publicar registro actualizado via message_bus para visibilidad de
+    PM y Tech Lead.
+  expected_output: >
+    Registro de deuda tecnica actualizado con:
+    - Total items por severidad y tipo
+    - Items nuevos detectados en el sprint actual
+    - Items resueltos en el sprint actual
+    - Top 5 modulos con mas deuda
+    - Trend: deuda subiendo o bajando (comparado con sprint anterior)
+    - Recomendaciones de priorizacion para proximo sprint
+  agent: refactor

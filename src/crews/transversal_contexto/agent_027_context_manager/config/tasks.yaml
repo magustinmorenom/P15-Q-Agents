@@ -1,0 +1,100 @@
+receive_document:
+  description: >
+    Recibir, procesar y almacenar un documento o artefacto del proyecto.
+    Cuando un agente produce un artefacto (reporte, schema, codigo, decision),
+    lo envia al Context Manager para almacenamiento centralizado.
+
+    Proceso de recepcion:
+    1. VALIDAR: Verificar que el documento tiene metadata minima
+       (author, type, bounded_context, version, timestamp)
+    2. CLASIFICAR: Determinar categoria del documento:
+       - Architecture (SAD, ADRs, contratos, schemas)
+       - Code (modules, interfaces, implementations)
+       - Reports (security, governance, drift, tests)
+       - Data (schemas, migrations, seeds)
+       - Planning (backlog, sprints, milestones)
+       - Operations (deploy, monitoring, incidents)
+    3. INDEXAR: Generar embeddings para busqueda semantica via
+       vector_search_tool. Extraer keywords y tags.
+    4. SEGMENTAR: Asignar a bounded context(s) correspondiente(s)
+    5. VERSIONAR: Si es actualizacion de documento existente, crear
+       nueva version manteniendo historial
+    6. ALMACENAR: Guardar en filesystem via file_writer y registrar
+       en base de datos via database_query
+    7. NOTIFICAR: Publicar via message_bus que nuevo documento esta
+       disponible para agentes interesados
+  expected_output: >
+    Confirmacion de almacenamiento con:
+    - document_id asignado
+    - Categoria y bounded_context asignados
+    - Version (nueva o incrementada)
+    - Tags y keywords extraidos
+    - Storage path
+    - Agentes notificados del nuevo documento
+  agent: context_manager
+
+deliver_context:
+  description: >
+    Ensamblar y entregar un paquete de contexto personalizado para un
+    agente especifico basandose en su rol y tarea actual.
+
+    Proceso de entrega:
+    1. IDENTIFICAR: Determinar que agente solicita y que tarea va a ejecutar
+    2. RESOLVER: Basandose en el rol del agente y la tarea, determinar que
+       documentos necesita:
+       - DBA ejecutando design_schema -> modelo de dominio, schemas existentes,
+         ADRs de datos, contratos de datos
+       - Security ejecutando scan -> codigo fuente, dependencias, reportes previos
+       - CI/CD ejecutando deploy -> version, migrations, health checks config
+    3. FILTRAR: Seleccionar solo documentos relevantes (por bounded context,
+       por fecha, por tipo)
+    4. ORDENAR: Priorizar documentos por relevancia (mas recientes, mas
+       relevantes al task)
+    5. LIMITAR: Respetar token budget del agente — no enviar mas de lo
+       que puede procesar (max context configurable por agente)
+    6. EMPAQUETAR: Ensamblar context package con estructura clara
+
+    Usar vector_search para relevancia semantica. Usar database_query
+    para filtros estructurados.
+  expected_output: >
+    Context package con:
+    - Requesting agent y task
+    - Lista de documentos incluidos con relevancia score
+    - Documentos ordenados por prioridad
+    - Total tokens estimados del paquete
+    - Documentos excluidos por token limit (si aplica)
+    - Metadata: bounded_context, version, freshness
+  agent: context_manager
+
+search_context:
+  description: >
+    Ejecutar una busqueda semantica en la base de conocimiento del proyecto.
+    Soporta busqueda por texto libre, por tags, por bounded context,
+    por tipo de documento, y por fecha.
+
+    Tipos de busqueda:
+    1. SEMANTICA: Busqueda por significado usando embeddings
+       Query: "como se maneja la autenticacion de usuarios"
+       -> Retorna ADRs de auth, codigo de auth middleware, tests de auth
+    2. ESTRUCTURADA: Busqueda por filtros especificos
+       Query: { type: "adr", status: "accepted", bounded_context: "auth" }
+       -> Retorna ADRs aceptados del bounded context auth
+    3. HIBRIDA: Combinacion de semantica + filtros
+       Query: { text: "performance de queries", type: "report", since: "2026-03-01" }
+       -> Retorna reportes de optimizacion de queries recientes
+
+    Usar vector_search_tool para busqueda semantica.
+    Usar database_query para busqueda estructurada.
+    Combinar resultados para busqueda hibrida.
+
+    Siempre retornar resultados rankeados por relevancia con score.
+    Limitar a top-k resultados (configurable, default 10).
+  expected_output: >
+    Resultados de busqueda con:
+    - Query original
+    - Tipo de busqueda ejecutada
+    - Total de resultados encontrados
+    - Top-k resultados con: document_id, title, type, relevance_score,
+      snippet, bounded_context, version, last_updated
+    - Sugerencias de busquedas relacionadas (si pocos resultados)
+  agent: context_manager

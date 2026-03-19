@@ -31,3 +31,57 @@ export interface MessageTraceItem {
   summary: string;
   status: string;
 }
+
+export interface PipelineSession {
+  session_id: string;
+  project_name: string;
+  root_folder: string;
+  permissions: Record<string, boolean>;
+  status: "setup" | "ready" | "running" | "paused" | "completed" | "error" | "stopped";
+  created_at: string;
+  started_at: string | null;
+}
+
+export interface ChatMessage {
+  id: number;
+  session_id: string;
+  role: "user" | "agent" | "system";
+  agent_id: string | null;
+  content: string;
+  attachment_filename: string | null;
+  attachment_content: string | null;
+  created_at: string;
+}
+
+export interface AgentLog {
+  id: number;
+  session_id: string;
+  agent_id: string;
+  event_type: string;
+  prompt_summary: string | null;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  duration_ms: number;
+  model: string | null;
+  created_at: string;
+}
+
+export type AgentDetailStepType =
+  | "thinking" | "reasoning" | "tool_start" | "tool_done"
+  | "tool_error" | "llm_response" | "conclusion" | "task_error";
+
+export interface AgentDetailEvent {
+  session_id: string;
+  agent_id: string;
+  step_type: AgentDetailStepType;
+  timestamp: string;
+  task_name?: string;
+  plan?: string;
+  tool_name?: string;
+  tool_args?: string;
+  output?: string;
+  error?: string;
+  response_preview?: string;
+  task_prompt?: string;
+}

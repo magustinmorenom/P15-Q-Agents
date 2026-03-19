@@ -1,0 +1,67 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.eggs/
+*.egg
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# uv
+uv.lock
+
+# Environment
+.env
+.env.local
+.env.production
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Testing
+.coverage
+htmlcov/
+.pytest_cache/
+
+# mypy
+.mypy_cache/
+
+# ruff
+.ruff_cache/
+
+# Node
+node_modules/
+apps/web/dist/
+
+# Docker
+docker/postgres/data/
+
+# Logs
+logs/
+*.log
+
+# Alembic
+src/infrastructure/database/migrations/versions/*.pyc
+
+# Pipeline outputs
+Pipeline-1-GA/
+context/
+artifacts/
+backlog/
+design-system/
+sprints/
+logs/

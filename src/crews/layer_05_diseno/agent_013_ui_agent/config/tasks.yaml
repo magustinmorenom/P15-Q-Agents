@@ -1,0 +1,118 @@
+create_design_system:
+  description: >
+    Definir el design system completo del producto con todos los tokens
+    de diseno. Este sistema es la fuente de verdad para toda decision
+    visual. Incluir:
+
+    1. Colores:
+       - Palette primaria (brand colors) con variantes (50-900)
+       - Palette secundaria y de acento
+       - Colores semanticos: success, warning, error, info
+       - Colores neutros para fondos, bordes, texto
+       - Formato: hex, RGB, HSL y CSS custom property name
+    2. Tipografia:
+       - Font families: heading, body, mono
+       - Escala tipografica: xs, sm, base, lg, xl, 2xl, 3xl, 4xl
+       - Line heights y letter spacing por nivel
+       - Font weights: regular, medium, semibold, bold
+    3. Espaciado:
+       - Escala base (4px o 8px)
+       - Valores: 0, 1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24
+       - Mapping a CSS: p-1 = 4px, p-2 = 8px, etc.
+    4. Bordes y sombras:
+       - Border radius: none, sm, md, lg, xl, full
+       - Box shadows: sm, md, lg, xl (para elevacion)
+       - Border widths y colores
+    5. Breakpoints:
+       - mobile: 0-639px, tablet: 640-1023px, desktop: 1024px+
+    6. Animaciones:
+       - Durations: fast (150ms), normal (300ms), slow (500ms)
+       - Easings: ease-in, ease-out, ease-in-out
+
+    Escribir como archivo de tokens en formato JSON y YAML.
+    Crear pagina "Design System" en Figma con muestras visuales.
+  expected_output: >
+    Design system completo con:
+    - tokens_json: archivo JSON con todos los tokens
+    - tokens_yaml: archivo YAML equivalente
+    - css_variables: archivo CSS con custom properties
+    - figma_page: referencia a la pagina de Figma con muestras
+    - changelog: version y cambios respecto a version anterior
+  agent: ui_agent
+
+create_component_specs:
+  description: >
+    Producir especificaciones de componente (CS-NNN) para cada componente
+    de UI identificado en los wireframes. Para cada componente:
+
+    1. Identificar componente desde wireframe WF-NNN del UX Agent
+    2. Asignar ID: CS-NNN (secuencial)
+    3. Definir variantes: size (sm, md, lg), variant (primary, secondary,
+       outline, ghost), state (default, hover, focus, active, disabled)
+    4. Especificar tokens visuales para cada variante:
+       - background-color, text-color, border-color
+       - padding, margin, gap
+       - font-size, font-weight, line-height
+       - border-radius, box-shadow
+    5. Definir slots/children: que contenido acepta el componente
+    6. Especificar animaciones y transiciones
+    7. Documentar accesibilidad: ARIA roles, keyboard navigation, contraste
+
+    Cada CS-NNN debe ser lo suficientemente detallado para que el Code
+    Generator implemente el componente sin ambiguedad visual.
+  expected_output: >
+    Lista de component specs con:
+    - spec_id: CS-NNN
+    - component_name: nombre en PascalCase
+    - wireframe_source: WF-NNN de origen
+    - variants: lista de variantes con tokens aplicados
+    - states: lista de estados con tokens aplicados
+    - slots: contenido aceptado
+    - accessibility: ARIA roles y keyboard nav
+    - figma_link: URL del componente en Figma
+    - implementation_notes: notas para el Code Generator
+  agent: ui_agent
+
+create_style_guide:
+  description: >
+    Documentar el style guide completo que sirva como referencia para
+    mantener consistencia visual en todo el producto. Incluir:
+
+    1. Principios de diseno:
+       - Filosofia visual del producto (minimalista, expresivo, etc.)
+       - Principios guia (claridad, consistencia, eficiencia)
+    2. Uso de colores:
+       - Cuando usar cada color y por que
+       - Combinaciones permitidas y prohibidas
+       - Ratio de contraste WCAG AA minimo
+    3. Uso de tipografia:
+       - Jerarquia tipografica con ejemplos
+       - Cuando usar cada nivel (H1 solo para titulos de pagina, etc.)
+       - Longitud maxima de linea: 75 caracteres
+    4. Iconografia:
+       - Libreria de iconos seleccionada
+       - Tamanos estandar: 16px, 20px, 24px
+       - Uso: decorativo vs funcional
+    5. Patrones de layout:
+       - Grid system con ejemplos
+       - Patrones comunes: list, grid, split, centered
+       - Responsive patterns
+    6. Patrones de interaccion:
+       - Feedback visual: loading, success, error
+       - Animaciones: cuando usarlas y cuando no
+       - Estados de componentes: reglas consistentes
+    7. Do's and Don'ts:
+       - Ejemplos visuales de uso correcto e incorrecto
+
+    Documentar en formato Markdown con referencias a tokens y CS-NNN.
+  expected_output: >
+    Style guide completo con:
+    - principles: filosofia y principios de diseno
+    - color_guide: uso correcto de colores con ejemplos
+    - typography_guide: jerarquia y reglas tipograficas
+    - iconography_guide: libreria, tamanos, uso
+    - layout_patterns: patrones comunes con grid
+    - interaction_patterns: feedback, animaciones, estados
+    - dos_and_donts: ejemplos de uso correcto e incorrecto
+    - accessibility_guide: requisitos WCAG y como cumplirlos
+  agent: ui_agent

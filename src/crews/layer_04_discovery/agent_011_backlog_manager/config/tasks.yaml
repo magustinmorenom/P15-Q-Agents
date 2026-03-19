@@ -1,0 +1,96 @@
+normalize_stories:
+  description: >
+    Normalizar todas las historias de usuario entrantes al formato estandar
+    y asignarles IDs unicos. Para cada historia:
+
+    1. Validar estructura: debe tener "Como [rol], quiero [accion], para [beneficio]"
+       - Si falta alguna parte, inferir del contexto o marcar como incompleta
+    2. Asignar ID secuencial US-NNN (verificar ultimo ID asignado)
+    3. Extraer y validar Acceptance Criteria (ACs):
+       - Formato Given-When-Then
+       - Minimo 2 ACs por historia
+       - Si faltan, generar borrador y marcar para revision del PO
+    4. Vincular con Business Rules: buscar BR-NNN mencionadas o relacionadas
+    5. Vincular con Use Cases: buscar UC-NNN que justifican la historia
+    6. Asignar tags: modulo, tipo (feature, fix, tech-debt), complejidad estimada
+    7. Escribir historia normalizada en formato YAML al backlog
+
+    Leer historias entrantes del context manager y del message bus.
+    Usar vector_search para buscar BR y UC relacionados.
+  expected_output: >
+    Lista de historias normalizadas con estructura:
+    - story_id: US-NNN
+    - title: titulo conciso
+    - description: "Como [rol], quiero [accion], para [beneficio]"
+    - acceptance_criteria: lista de ACs en formato Given-When-Then
+    - linked_business_rules: [BR-NNN, ...]
+    - linked_use_cases: [UC-NNN, ...]
+    - tags: {module, type, complexity}
+    - status: normalized | incomplete | needs_review
+    - issues: problemas detectados durante normalizacion
+  agent: backlog_manager
+
+detect_duplicates:
+  description: >
+    Detectar historias duplicadas o solapadas en el backlog usando
+    busqueda vectorial y analisis semantico. Para cada historia nueva:
+
+    1. Generar embedding del titulo + descripcion + ACs
+    2. Buscar en el backlog existente historias con similaridad > 0.80
+    3. Para cada match, clasificar:
+       - DUPLICATE (>0.95): misma historia con diferente redaccion
+       - OVERLAP (0.85-0.95): historias que se solapan parcialmente
+       - RELATED (0.80-0.85): historias relacionadas pero distintas
+    4. Para DUPLICATE: marcar la nueva como duplicada, vincular con original
+    5. Para OVERLAP: reportar al PO para decision (merge, split, o mantener)
+    6. Para RELATED: crear vinculo bidireccional para trazabilidad
+
+    Ejecutar tambien deteccion batch periodica sobre todo el backlog
+    para encontrar duplicados que ingresaron en diferentes momentos.
+  expected_output: >
+    Reporte de duplicados con:
+    - duplicates_found: pares de historias duplicadas con score de similaridad
+    - overlaps_found: pares con solapamiento parcial y detalle del overlap
+    - related_stories: grupos de historias relacionadas
+    - actions_taken: historias marcadas, vinculos creados
+    - pending_decisions: items que requieren decision del PO
+    - backlog_health: % de historias sin duplicados confirmados
+  agent: backlog_manager
+
+calculate_metrics:
+  description: >
+    Calcular metricas de salud del backlog y generar reporte.
+    Metricas a calcular:
+
+    1. Completitud:
+       - Historias sin ACs o con ACs incompletos
+       - Historias sin vinculacion a BR o UC
+       - Historias sin prioridad asignada
+       - Historias sin estimacion
+    2. Calidad:
+       - Tasa de duplicados detectados
+       - Historias que fueron rechazadas en review
+       - Historias que requirieron re-normalizacion
+    3. Flujo:
+       - Historias ingresadas por sprint
+       - Historias completadas por sprint
+       - Velocity promedio
+       - Lead time promedio (ingreso → completada)
+    4. Deuda:
+       - Historias tipo tech-debt pendientes
+       - Ratio feature/tech-debt
+       - Edad promedio de historias sin implementar
+
+    Publicar metricas al dashboard via message bus.
+  expected_output: >
+    Dashboard de metricas del backlog:
+    - completeness_score: porcentaje de historias completas (0-100)
+    - quality_score: porcentaje de historias sin issues (0-100)
+    - total_stories: total en backlog
+    - stories_by_status: conteo por estado
+    - stories_by_type: conteo por tipo (feature, fix, tech-debt)
+    - duplicate_rate: porcentaje de duplicados encontrados
+    - avg_lead_time_days: tiempo promedio de vida de una historia
+    - velocity_trend: historias completadas ultimos 5 sprints
+    - health_issues: lista de problemas detectados con severidad
+  agent: backlog_manager

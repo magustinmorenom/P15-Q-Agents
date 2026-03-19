@@ -1,0 +1,106 @@
+design_user_flows:
+  description: >
+    Crear diagramas de flujo de usuario en Mermaid para cada Use Case.
+    Para cada UC-NNN del Functional Analyst:
+
+    1. Leer el Use Case completo: actor principal, precondiciones,
+       flujo basico, flujos alternativos, postcondiciones
+    2. Identificar todos los caminos posibles:
+       - Happy path (flujo principal exitoso)
+       - Caminos alternativos (decisiones del usuario)
+       - Caminos de error (validaciones fallidas, timeouts, permisos)
+       - Caminos de borde (datos vacios, valores limite)
+    3. Crear diagrama Mermaid de tipo flowchart con:
+       - Nodos de inicio y fin claros
+       - Decision nodes para cada bifurcacion
+       - Anotaciones de datos requeridos en cada paso
+       - Referencia a pantalla/wireframe asociada (WF-NNN)
+    4. Validar que todos los caminos terminan (sin loops infinitos)
+    5. Validar que cada paso tiene feedback para el usuario
+
+    Usar MermaidGeneratorTool para generar y validar los diagramas.
+    Almacenar en artifacts/ux/flows/ con nomenclatura UF-NNN.
+  expected_output: >
+    Conjunto de user flows en Mermaid con:
+    - flow_id: UF-NNN vinculado a UC-NNN
+    - mermaid_code: diagrama completo en sintaxis Mermaid
+    - paths_count: numero de caminos identificados
+    - screens_referenced: lista de wireframes referenciados (WF-NNN)
+    - validation: confirmacion de que todos los caminos terminan
+    - notes: decisiones de UX tomadas y justificaciones
+  agent: ux_agent
+
+create_wireframes:
+  description: >
+    Producir especificaciones de wireframes de baja fidelidad para cada
+    pantalla identificada en los user flows. Para cada pantalla WF-NNN:
+
+    1. Definir proposito de la pantalla (que hace el usuario aqui)
+    2. Especificar layout en grid (12 columnas responsive):
+       - Header: navegacion, breadcrumbs, acciones globales
+       - Content area: contenido principal, formularios, listas
+       - Sidebar: navegacion secundaria, filtros, info contextual
+       - Footer: acciones, paginacion, info legal
+    3. Listar todos los elementos de UI con jerarquia:
+       - Titulos (H1, H2, H3)
+       - Campos de formulario con tipo y validacion
+       - Botones con accion y estado (primary, secondary, disabled)
+       - Tablas/listas con columnas y datos de ejemplo
+       - Mensajes de feedback (exito, error, warning, info)
+    4. Definir interacciones:
+       - Que pasa al hacer click en cada elemento
+       - Estados de hover, focus, disabled
+       - Transiciones entre pantallas
+    5. Definir responsive breakpoints: desktop, tablet, mobile
+
+    Documentar en formato YAML estructurado. Opcionalmente crear en
+    Figma via FigmaMCPTool como wireframe de baja fidelidad.
+  expected_output: >
+    Especificaciones de wireframes con:
+    - wireframe_id: WF-NNN
+    - screen_name: nombre descriptivo
+    - purpose: proposito de la pantalla
+    - layout: grid specification con areas
+    - elements: lista jerarquica de elementos de UI con propiedades
+    - interactions: mapa de interacciones elemento → accion
+    - responsive: variaciones por breakpoint
+    - linked_flows: user flows que pasan por esta pantalla
+    - figma_link: URL del wireframe en Figma (si se creo)
+  agent: ux_agent
+
+create_navigation_map:
+  description: >
+    Definir el sitemap completo y la estructura de navegacion del
+    producto. Esto incluye:
+
+    1. Sitemap jerarquico:
+       - Paginas de nivel 1 (accesibles desde nav principal)
+       - Paginas de nivel 2 (sub-secciones)
+       - Paginas de nivel 3+ (profundidad maxima recomendada: 3)
+       - Modales y overlays (no son paginas pero si destinos)
+    2. Navegacion principal:
+       - Items del menu principal con iconos sugeridos
+       - Orden de items (mas usado primero)
+       - Badges/indicadores (notificaciones, pendientes)
+    3. Navegacion secundaria:
+       - Breadcrumbs: reglas de generacion
+       - Sidebar: contexto por seccion
+       - Tabs: cuando usar tabs vs paginas separadas
+    4. Navegacion contextual:
+       - Links dentro del contenido
+       - Acciones rapidas (shortcuts)
+       - Busqueda global: que es buscable, formato de resultados
+    5. Diagrama Mermaid del sitemap completo
+
+    Validar contra todos los user flows: cada pantalla referenciada
+    en un flow debe existir en el sitemap.
+  expected_output: >
+    Mapa de navegacion completo con:
+    - sitemap: arbol jerarquico de paginas con niveles
+    - main_navigation: items del menu principal ordenados
+    - secondary_navigation: breadcrumbs, sidebar, tabs por seccion
+    - search_config: que es buscable, formato de resultados
+    - mermaid_sitemap: diagrama Mermaid del sitemap
+    - cross_reference: validacion de que cada WF-NNN esta en el sitemap
+    - accessibility_notes: consideraciones de accesibilidad en navegacion
+  agent: ux_agent

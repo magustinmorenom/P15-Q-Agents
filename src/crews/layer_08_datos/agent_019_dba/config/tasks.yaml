@@ -1,0 +1,85 @@
+design_schema:
+  description: >
+    Disenar el schema de base de datos para un bounded context especifico.
+    Recibir como input el modelo de dominio (entidades, value objects, agregados)
+    y producir el schema SQL completo.
+
+    Para cada entidad:
+    - Definir tabla con nombre en snake_case plural
+    - Definir columnas con tipos apropiados y constraints (NOT NULL, UNIQUE, CHECK)
+    - Definir primary key (preferir UUID v7 para ordenamiento temporal)
+    - Definir foreign keys con ON DELETE/ON UPDATE apropiados
+    - Agregar timestamps (created_at, updated_at) con DEFAULT NOW()
+    - Agregar soft delete (deleted_at) donde aplique
+
+    Normalizar a 3NF minimo. Justificar cualquier denormalizacion con analisis
+    de performance. Definir indices para queries frecuentes identificadas.
+
+    Consultar context_manager para obtener el modelo de dominio del bounded context.
+    Publicar schema aprobado via message_bus al stream "schema_updates".
+  expected_output: >
+    Archivo SQL con:
+    - CREATE TABLE statements completos con constraints
+    - CREATE INDEX statements con justificacion en comentarios
+    - Diagrama ER en formato Mermaid como comentario
+    - Notas de normalizacion y decisiones de diseno
+    - Estimacion de volumetria por tabla
+  agent: dba
+
+review_migration:
+  description: >
+    Revisar y validar una migracion de base de datos antes de su ejecucion.
+    Verificar los siguientes criterios obligatorios:
+
+    1. REVERSIBILIDAD: La migracion debe tener UP y DOWN completos.
+       El DOWN debe restaurar el estado exacto anterior.
+    2. IDEMPOTENCIA: Ejecutar la migracion dos veces no debe fallar
+       (usar IF NOT EXISTS, IF EXISTS donde aplique).
+    3. INTEGRIDAD: No debe romper foreign keys, constraints, ni dejar
+       datos huerfanos.
+    4. PERFORMANCE: Evaluar impacto en tablas grandes (>1M rows).
+       ALTER TABLE en tablas grandes debe usar estrategia online.
+    5. DATOS EXISTENTES: Verificar que datos existentes son compatibles
+       con el nuevo schema (ej: NOT NULL en columna con NULLs).
+    6. ORDEN: Verificar que la migracion se ejecuta en el orden correcto
+       respecto a otras migraciones pendientes.
+
+    Si alguno de estos criterios falla, BLOQUEAR la migracion y reportar
+    los problemas encontrados via message_bus al stream "migration_blocked".
+  expected_output: >
+    Reporte de revision con:
+    - migration_id y nombre del archivo
+    - status: APPROVED o BLOCKED
+    - checklist de cada criterio con PASS/FAIL y detalle
+    - Si BLOCKED: lista de problemas y sugerencias de correccion
+    - Si APPROVED: estimacion de tiempo de ejecucion y riesgos
+    - Impacto en tablas afectadas (row count estimado)
+  agent: dba
+
+optimize_queries:
+  description: >
+    Analizar y optimizar queries lentas o ineficientes. Recibir como input
+    queries identificadas como problematicas (por slow query log, APM, o
+    reporte de otro agente).
+
+    Para cada query:
+    1. Ejecutar EXPLAIN ANALYZE para obtener plan de ejecucion
+    2. Identificar problemas: sequential scans en tablas grandes, nested loops
+       innecesarios, missing indices, joins ineficientes
+    3. Proponer optimizaciones: nuevos indices, reescritura de query,
+       materialized views, particionamiento
+    4. Estimar mejora de performance esperada
+    5. Evaluar impacto del nuevo indice en writes
+
+    Documentar cada optimizacion con el before/after del EXPLAIN ANALYZE.
+    Publicar recomendaciones via message_bus al stream "query_optimization".
+  expected_output: >
+    Reporte de optimizacion con:
+    - query_id y query original
+    - EXPLAIN ANALYZE antes de optimizacion (plan, cost, timing)
+    - Problemas detectados con severidad
+    - Optimizaciones propuestas con justificacion
+    - EXPLAIN ANALYZE despues de optimizacion (plan, cost, timing)
+    - Mejora porcentual de performance
+    - Indices nuevos requeridos con DDL y impacto en writes
+  agent: dba
