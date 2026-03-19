@@ -140,6 +140,8 @@ def _run_agent(
                 model = "claude-haiku-4-5-20251001"
             elif mode == "mock":
                 model = "mock/template"
+            elif mode == "gemini":
+                model = "gemini-2.5-flash-lite"
             reporter.llm_event(
                 agent_id=agent_id,
                 prompt_summary=task_desc,

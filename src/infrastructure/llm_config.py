@@ -40,6 +40,9 @@ def get_client(mode: str = "normal") -> Any:
     if mode == "mock":
         from src.infrastructure.llm.mock_provider import MockAnthropicClient
         return MockAnthropicClient()
+    if mode == "gemini":
+        from src.infrastructure.llm.gemini_provider import GeminiClient
+        return GeminiClient()
     return anthropic.Anthropic()
 
 
@@ -53,6 +56,8 @@ def get_model_config(agent_id: str, mode: str = "normal") -> dict:
         return {"model": "mock/template", "temperature": 0.0, "max_tokens": 1024}
     if mode == "dry_run":
         return {"model": "claude-haiku-4-5-20251001", "temperature": 0.3, "max_tokens": 2048}
+    if mode == "gemini":
+        return {"model": "gemini-2.5-flash-lite", "temperature": 0.7, "max_tokens": 8192}
     if AGENT_LLM_MAP.get(agent_id) == "sonnet":
         return {"model": "claude-sonnet-4-6", "temperature": 0.3, "max_tokens": 4096}
     return {"model": "claude-opus-4-6", "temperature": 0.7, "max_tokens": 8192}

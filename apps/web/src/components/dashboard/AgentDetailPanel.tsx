@@ -126,7 +126,7 @@ export default function AgentDetailPanel({ agent, events, onClose }: Props) {
                   </span>
                 </div>
                 {content && (
-                  <pre className="mt-1.5 whitespace-pre-wrap text-xs text-dashboard-muted leading-relaxed line-clamp-6">
+                  <pre className="mt-1.5 whitespace-pre-wrap text-xs text-dashboard-muted leading-relaxed">
                     {content}
                   </pre>
                 )}

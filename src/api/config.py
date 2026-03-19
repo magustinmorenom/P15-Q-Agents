@@ -19,6 +19,7 @@ class Settings(BaseSettings):
 
     # LLM
     anthropic_api_key: str = ""
+    google_api_key: str = ""
 
     # CORS
     cors_origins: list[str] = ["http://localhost:5173", "http://localhost:5174", "http://localhost:3000"]

@@ -2,9 +2,28 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import yaml
+
+# Template variables that we actually substitute (everything else is left as-is)
+_TEMPLATE_RE = re.compile(r"\{(\w+)\}")
+
+
+def _substitute(text: str, inputs: dict) -> str:
+    """Replace only known {variable} placeholders, leaving everything else untouched.
+
+    This avoids Python's format_map() which chokes on YAML content like
+    {on_track: boolean} or {available_agents, buffer_pct} that look like
+    format specs but aren't template variables.
+    """
+    def _replacer(match: re.Match) -> str:
+        key = match.group(1)
+        if key in inputs:
+            return str(inputs[key])
+        return match.group(0)  # leave {unknown_key} as-is
+    return _TEMPLATE_RE.sub(_replacer, text)
 
 
 def load_agent_config(crew_dir: Path, inputs: dict) -> dict:
@@ -18,24 +37,14 @@ def load_agent_config(crew_dir: Path, inputs: dict) -> dict:
     agents = yaml.safe_load(agents_path.read_text(encoding="utf-8"))
     tasks = yaml.safe_load(tasks_path.read_text(encoding="utf-8"))
 
-    # Substitute {project_name}, {user_requirements}, {modulo}, {module_name}, etc.
-    safe_inputs = _safe_format_map(inputs)
-
     for _key, agent_cfg in agents.items():
         for field in ("role", "goal", "backstory"):
             if field in agent_cfg and isinstance(agent_cfg[field], str):
-                agent_cfg[field] = agent_cfg[field].format_map(safe_inputs)
+                agent_cfg[field] = _substitute(agent_cfg[field], inputs)
 
     for _key, task_cfg in tasks.items():
         for field in ("description", "expected_output"):
             if field in task_cfg and isinstance(task_cfg[field], str):
-                task_cfg[field] = task_cfg[field].format_map(safe_inputs)
+                task_cfg[field] = _substitute(task_cfg[field], inputs)
 
     return {"agents": agents, "tasks": tasks}
-
-
-class _safe_format_map(dict):
-    """Dict subclass that returns '{key}' for missing keys instead of raising KeyError."""
-
-    def __missing__(self, key: str) -> str:
-        return "{" + key + "}"

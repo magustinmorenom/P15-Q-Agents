@@ -166,7 +166,7 @@ async def start_pipeline(
         raise HTTPException(400, f"Cannot start pipeline in status '{ps.status}'")
 
     mode = body.mode if body else "normal"
-    if mode not in ("normal", "dry_run", "mock"):
+    if mode not in ("normal", "dry_run", "mock", "gemini"):
         raise HTTPException(400, f"Invalid mode: {mode}")
 
     ps.status = "running"

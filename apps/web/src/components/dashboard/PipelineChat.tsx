@@ -23,7 +23,7 @@ interface Props {
 }
 
 type Phase = "setup" | "ready" | "running" | "paused" | "completed" | "error" | "stopped";
-type PipelineMode = "normal" | "dry_run" | "mock";
+type PipelineMode = "normal" | "dry_run" | "mock" | "gemini";
 
 function phaseFromStatus(status: string): Phase {
   if (status === "running") return "running";
@@ -39,12 +39,14 @@ const MODE_LABELS: Record<PipelineMode, string> = {
   normal: "Normal",
   dry_run: "Dry-Run (LLM barato)",
   mock: "Mock (sin LLM)",
+  gemini: "Gemini Flash",
 };
 
 const MODE_BADGES: Record<PipelineMode, string> = {
   normal: "bg-blue-500/20 text-blue-400",
   dry_run: "bg-yellow-500/20 text-yellow-400",
   mock: "bg-purple-500/20 text-purple-400",
+  gemini: "bg-green-500/20 text-green-400",
 };
 
 export default function PipelineChat({ onPipelineChat, onApprovalRequest, onPipelineReset }: Props) {
@@ -706,6 +708,7 @@ export default function PipelineChat({ onPipelineChat, onApprovalRequest, onPipe
                   <option value="normal">Normal</option>
                   <option value="dry_run">Dry-Run (LLM barato)</option>
                   <option value="mock">Mock (sin LLM)</option>
+                  <option value="gemini">Gemini Flash</option>
                 </select>
                 <button
                   onClick={handleStart}

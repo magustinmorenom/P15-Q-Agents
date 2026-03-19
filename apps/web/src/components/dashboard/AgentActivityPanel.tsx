@@ -174,7 +174,7 @@ function AgentActivityCard({
                     </div>
                   </div>
                   {log.prompt_summary && (
-                    <p className="mt-1 text-xs text-dashboard-muted leading-relaxed line-clamp-3">
+                    <p className="mt-1 whitespace-pre-wrap text-xs text-dashboard-muted leading-relaxed">
                       {log.prompt_summary}
                     </p>
                   )}
