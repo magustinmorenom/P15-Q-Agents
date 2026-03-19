@@ -1,7 +1,14 @@
 conduct_elicitation:
   description: >
     Conducir un relevamiento estructurado de requerimientos para un modulo
-    del sistema. El relevamiento sigue esta estructura:
+    del sistema.
+
+    IMPORTANTE — Brief del proyecto proporcionado por el usuario:
+    ---
+    {user_requirements}
+    ---
+
+    El relevamiento sigue esta estructura:
 
     1. Preparacion:
        - Leer contexto existente del modulo via context_manager_api

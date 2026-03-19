@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import type { AgentDetailEvent, AgentLog, Alert, ChatMessage, MessageTraceItem } from "../types/agent";
+import type { AgentDetailEvent, AgentLog, Alert, ApprovalRequest, ChatMessage, MessageTraceItem } from "../types/agent";
 import { createWebSocket, type WSMessage, type WebSocketHandle } from "../services/websocket";
 
 type PipelineChatHandler = (sessionId: string, message: ChatMessage) => void;
 type AgentUpdateHandler = (update: { agent_id: string; status: string; task: string | null }) => void;
 type AgentLogHandler = (log: AgentLog) => void;
 type AgentDetailHandler = (event: AgentDetailEvent) => void;
+type ApprovalRequestHandler = (request: ApprovalRequest) => void;
 
 export function useWebSocket() {
   const [alerts, setAlerts] = useState<Alert[]>([]);
@@ -15,6 +16,7 @@ export function useWebSocket() {
   const agentUpdateHandlerRef = useRef<AgentUpdateHandler | null>(null);
   const agentLogHandlerRef = useRef<AgentLogHandler | null>(null);
   const agentDetailHandlerRef = useRef<AgentDetailHandler | null>(null);
+  const approvalRequestHandlerRef = useRef<ApprovalRequestHandler | null>(null);
 
   const onPipelineChat = useCallback((handler: PipelineChatHandler) => {
     pipelineChatHandlerRef.current = handler;
@@ -30,6 +32,10 @@ export function useWebSocket() {
 
   const onAgentDetail = useCallback((handler: AgentDetailHandler) => {
     agentDetailHandlerRef.current = handler;
+  }, []);
+
+  const onApprovalRequest = useCallback((handler: ApprovalRequestHandler) => {
+    approvalRequestHandlerRef.current = handler;
   }, []);
 
   useEffect(() => {
@@ -61,6 +67,11 @@ export function useWebSocket() {
           agentDetailHandlerRef.current?.(data);
           break;
         }
+        case "approval_request": {
+          const data = msg.data as unknown as ApprovalRequest;
+          approvalRequestHandlerRef.current?.(data);
+          break;
+        }
       }
     };
 
@@ -71,5 +82,5 @@ export function useWebSocket() {
     };
   }, []);
 
-  return { alerts, messages, onPipelineChat, onAgentUpdate, onAgentLog, onAgentDetail };
+  return { alerts, messages, onPipelineChat, onAgentUpdate, onAgentLog, onAgentDetail, onApprovalRequest };
 }

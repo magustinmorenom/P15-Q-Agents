@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ChatMessage, PipelineSession } from "../../types/agent";
+import type { ApprovalRequest, ChatMessage, PipelineSession } from "../../types/agent";
 import {
   createPipelineSession,
   fetchChatMessages,
   fetchPipelineSession,
   pausePipeline,
+  resumeFromCheckpoint,
   resumePipeline,
   sendChatMessage,
   startPipeline,
   stopPipeline,
+  submitApproval,
   uploadMdFile,
 } from "../../services/api";
 
@@ -16,9 +18,12 @@ const STORAGE_KEY = "q-agents-active-session";
 
 interface Props {
   onPipelineChat: (handler: (sessionId: string, message: ChatMessage) => void) => void;
+  onApprovalRequest: (handler: (request: ApprovalRequest) => void) => void;
+  onPipelineReset?: () => void;
 }
 
 type Phase = "setup" | "ready" | "running" | "paused" | "completed" | "error" | "stopped";
+type PipelineMode = "normal" | "dry_run" | "mock";
 
 function phaseFromStatus(status: string): Phase {
   if (status === "running") return "running";
@@ -30,7 +35,19 @@ function phaseFromStatus(status: string): Phase {
   return "setup";
 }
 
-export default function PipelineChat({ onPipelineChat }: Props) {
+const MODE_LABELS: Record<PipelineMode, string> = {
+  normal: "Normal",
+  dry_run: "Dry-Run (LLM barato)",
+  mock: "Mock (sin LLM)",
+};
+
+const MODE_BADGES: Record<PipelineMode, string> = {
+  normal: "bg-blue-500/20 text-blue-400",
+  dry_run: "bg-yellow-500/20 text-yellow-400",
+  mock: "bg-purple-500/20 text-purple-400",
+};
+
+export default function PipelineChat({ onPipelineChat, onApprovalRequest, onPipelineReset }: Props) {
   const [phase, setPhase] = useState<Phase>("setup");
   const [session, setSession] = useState<PipelineSession | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -38,6 +55,12 @@ export default function PipelineChat({ onPipelineChat }: Props) {
   const [setupCollapsed, setSetupCollapsed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [restoring, setRestoring] = useState(true);
+  const [pipelineMode, setPipelineMode] = useState<PipelineMode>("normal");
+
+  // Approval gate state
+  const [pendingGate, setPendingGate] = useState<ApprovalRequest | null>(null);
+  const [approvalComment, setApprovalComment] = useState("");
+  const [approvalLoading, setApprovalLoading] = useState(false);
 
   // Setup form
   const [projectName, setProjectName] = useState("");
@@ -60,6 +83,7 @@ export default function PipelineChat({ onPipelineChat }: Props) {
         const s = await fetchPipelineSession(savedId);
         setSession(s);
         setPhase(phaseFromStatus(s.status));
+        if (s.pipeline_mode) setPipelineMode(s.pipeline_mode as PipelineMode);
         if (s.status !== "setup") setSetupCollapsed(true);
         const msgs = await fetchChatMessages(s.session_id);
         setMessages(msgs);
@@ -90,7 +114,6 @@ export default function PipelineChat({ onPipelineChat }: Props) {
           setPhase(phaseFromStatus(s.status));
         }
       } catch (err) {
-        // Session deleted (e.g., after --clean reboot) → reset to setup
         if (err instanceof Error && err.message.includes("404")) {
           localStorage.removeItem(STORAGE_KEY);
           setSession(null);
@@ -106,9 +129,9 @@ export default function PipelineChat({ onPipelineChat }: Props) {
   // Auto-scroll on new messages
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+  }, [messages, pendingGate]);
 
-  // Register WS handler
+  // Register WS handler for chat
   const handleWsMessage = useCallback(
     (sessionId: string, message: ChatMessage) => {
       if (session && sessionId === session.session_id) {
@@ -116,7 +139,6 @@ export default function PipelineChat({ onPipelineChat }: Props) {
           if (prev.some((m) => m.id === message.id)) return prev;
           return [...prev, message];
         });
-        // Sync phase from WS messages (e.g. "Pipeline pausado", "Pipeline detenido")
       }
     },
     [session],
@@ -125,6 +147,20 @@ export default function PipelineChat({ onPipelineChat }: Props) {
   useEffect(() => {
     onPipelineChat(handleWsMessage);
   }, [onPipelineChat, handleWsMessage]);
+
+  // Register WS handler for approval requests
+  const handleApprovalRequest = useCallback(
+    (request: ApprovalRequest) => {
+      if (session && request.session_id === session.session_id) {
+        setPendingGate(request);
+      }
+    },
+    [session],
+  );
+
+  useEffect(() => {
+    onApprovalRequest(handleApprovalRequest);
+  }, [onApprovalRequest, handleApprovalRequest]);
 
   // ── Actions ──
 
@@ -191,7 +227,8 @@ export default function PipelineChat({ onPipelineChat }: Props) {
     if (!session) return;
     setLoading(true);
     try {
-      const updated = await startPipeline(session.session_id);
+      onPipelineReset?.();
+      const updated = await startPipeline(session.session_id, pipelineMode);
       setSession(updated);
       setPhase("running");
       setSetupCollapsed(true);
@@ -232,16 +269,44 @@ export default function PipelineChat({ onPipelineChat }: Props) {
     }
   };
 
+  const handleResumeCheckpoint = async () => {
+    if (!session) return;
+    setLoading(true);
+    try {
+      onPipelineReset?.();
+      const updated = await resumeFromCheckpoint(session.session_id);
+      setSession(updated);
+      setPhase("running");
+    } catch (err) {
+      console.error("Error resuming from checkpoint:", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleStop = async () => {
     if (!session) return;
     setLoading(true);
     try {
       await stopPipeline(session.session_id);
-      // Status will be updated via polling/WS when the pipeline actually stops
     } catch (err) {
       console.error("Error stopping pipeline:", err);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleApprovalDecision = async (decision: "approved" | "rejected" | "modified") => {
+    if (!session || !pendingGate) return;
+    setApprovalLoading(true);
+    try {
+      await submitApproval(session.session_id, pendingGate.gate_id, decision, approvalComment || undefined);
+      setPendingGate(null);
+      setApprovalComment("");
+    } catch (err) {
+      console.error("Error submitting approval:", err);
+    } finally {
+      setApprovalLoading(false);
     }
   };
 
@@ -253,6 +318,8 @@ export default function PipelineChat({ onPipelineChat }: Props) {
     setSetupCollapsed(false);
     setProjectName("");
     setRootFolder("");
+    setPendingGate(null);
+    setPipelineMode("normal");
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -287,6 +354,8 @@ export default function PipelineChat({ onPipelineChat }: Props) {
     if (msg.role === "user") return "Tu";
     return "Sistema";
   };
+
+  const activeModeLabel = session?.pipeline_mode || pipelineMode;
 
   const phaseBadge = () => {
     const styles: Record<Phase, string> = {
@@ -329,6 +398,13 @@ export default function PipelineChat({ onPipelineChat }: Props) {
       <div className="mb-4 flex items-center justify-between">
         <h2 className="text-xl font-bold text-white">Iniciar Pipeline</h2>
         <div className="flex items-center gap-2">
+          {/* Mode badge */}
+          {session && phase !== "setup" && activeModeLabel !== "normal" && (
+            <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${MODE_BADGES[activeModeLabel as PipelineMode] || ""}`}>
+              {MODE_LABELS[activeModeLabel as PipelineMode] || activeModeLabel}
+            </span>
+          )}
+
           {session && phaseBadge()}
 
           {/* Pipeline controls */}
@@ -379,14 +455,27 @@ export default function PipelineChat({ onPipelineChat }: Props) {
           )}
 
           {isTerminal && (
-            <button
-              onClick={handleNewSession}
-              className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-700"
-              title="Nuevo proyecto"
-            >
-              <svg className="inline-block h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 5v14m-7-7h14" /></svg>
-              <span className="ml-1.5">Nuevo Proyecto</span>
-            </button>
+            <div className="flex gap-1">
+              {(phase === "error" || phase === "stopped") && (
+                <button
+                  onClick={handleResumeCheckpoint}
+                  disabled={loading}
+                  className="rounded-md bg-amber-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-amber-700 disabled:opacity-50"
+                  title="Reanudar desde ultimo checkpoint"
+                >
+                  <svg className="inline-block h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /></svg>
+                  <span className="ml-1.5">Desde Checkpoint</span>
+                </button>
+              )}
+              <button
+                onClick={handleNewSession}
+                className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-blue-700"
+                title="Nuevo proyecto"
+              >
+                <svg className="inline-block h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 5v14m-7-7h14" /></svg>
+                <span className="ml-1.5">Nuevo Proyecto</span>
+              </button>
+            </div>
           )}
         </div>
       </div>
@@ -490,6 +579,89 @@ export default function PipelineChat({ onPipelineChat }: Props) {
                 )}
               </div>
             ))}
+
+            {/* Approval gate card */}
+            {pendingGate && (
+              <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-4">
+                <div className="mb-2 flex items-center gap-2">
+                  <svg className="h-5 w-5 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M12 9v4m0 4h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
+                  </svg>
+                  <span className="text-sm font-semibold text-amber-400">
+                    {pendingGate.gate_type === "analyst_question" ? "Pregunta del Analista" :
+                     pendingGate.gate_type === "file_review" ? "Revision de Archivos" :
+                     "Aprobacion Requerida"}
+                  </span>
+                  <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-xs text-amber-400">
+                    {pendingGate.phase_name}
+                  </span>
+                </div>
+                <p className="mb-3 text-sm text-white">{pendingGate.description}</p>
+
+                {/* Show context (agents, files, etc.) */}
+                {Array.isArray(pendingGate.context?.agents) && (
+                  <div className="mb-3 flex flex-wrap gap-1">
+                    {(pendingGate.context.agents as string[]).map((aid: string) => (
+                      <span key={aid} className="rounded bg-dashboard-bg px-2 py-0.5 font-mono text-xs text-dashboard-muted">{aid}</span>
+                    ))}
+                  </div>
+                )}
+
+                {/* File review list */}
+                {Array.isArray(pendingGate.context?.files) && (
+                  <div className="mb-3 max-h-40 space-y-1 overflow-y-auto">
+                    {(pendingGate.context.files as { path: string; size: number; preview: string }[]).map((f: { path: string; size: number; preview: string }) => (
+                      <details key={f.path} className="rounded bg-dashboard-bg">
+                        <summary className="cursor-pointer px-2 py-1 text-xs text-white hover:bg-dashboard-border">
+                          {f.path} <span className="text-dashboard-muted">({f.size} chars)</span>
+                        </summary>
+                        <pre className="max-h-32 overflow-auto p-2 text-xs text-dashboard-muted">{f.preview}</pre>
+                      </details>
+                    ))}
+                  </div>
+                )}
+
+                <textarea
+                  value={approvalComment}
+                  onChange={(e) => setApprovalComment(e.target.value)}
+                  placeholder={
+                    pendingGate.gate_type === "analyst_question"
+                      ? "Escriba su respuesta..."
+                      : "Comentario opcional..."
+                  }
+                  className="mb-3 w-full rounded-md border border-dashboard-border bg-dashboard-bg px-3 py-2 text-sm text-white placeholder-dashboard-muted focus:border-amber-500 focus:outline-none"
+                  rows={2}
+                />
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => handleApprovalDecision("approved")}
+                    disabled={approvalLoading}
+                    className="rounded-md bg-emerald-600 px-4 py-1.5 text-xs font-medium text-white transition-colors hover:bg-emerald-700 disabled:opacity-50"
+                  >
+                    {pendingGate.gate_type === "analyst_question" ? "Responder" : "Aprobar"}
+                  </button>
+                  {pendingGate.gate_type !== "analyst_question" && (
+                    <>
+                      <button
+                        onClick={() => handleApprovalDecision("rejected")}
+                        disabled={approvalLoading}
+                        className="rounded-md bg-red-600 px-4 py-1.5 text-xs font-medium text-white transition-colors hover:bg-red-700 disabled:opacity-50"
+                      >
+                        Rechazar
+                      </button>
+                      <button
+                        onClick={() => handleApprovalDecision("modified")}
+                        disabled={approvalLoading || !approvalComment.trim()}
+                        className="rounded-md bg-amber-600 px-4 py-1.5 text-xs font-medium text-white transition-colors hover:bg-amber-700 disabled:opacity-50"
+                      >
+                        Sugerir Cambios
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div ref={messagesEndRef} />
           </div>
 
@@ -522,15 +694,28 @@ export default function PipelineChat({ onPipelineChat }: Props) {
                 Enviar
               </button>
             </div>
+
+            {/* Start button with mode selector */}
             {phase === "ready" && (
-              <button
-                onClick={handleStart}
-                disabled={loading}
-                className="mt-2 w-full rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <svg className="mr-2 inline-block h-4 w-4" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z" /></svg>
-                {loading ? "Iniciando..." : "Iniciar Pipeline"}
-              </button>
+              <div className="mt-2 flex gap-2">
+                <select
+                  value={pipelineMode}
+                  onChange={(e) => setPipelineMode(e.target.value as PipelineMode)}
+                  className="rounded-md border border-dashboard-border bg-dashboard-bg px-3 py-2 text-sm text-white focus:border-blue-500 focus:outline-none"
+                >
+                  <option value="normal">Normal</option>
+                  <option value="dry_run">Dry-Run (LLM barato)</option>
+                  <option value="mock">Mock (sin LLM)</option>
+                </select>
+                <button
+                  onClick={handleStart}
+                  disabled={loading}
+                  className="flex-1 rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <svg className="mr-2 inline-block h-4 w-4" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z" /></svg>
+                  {loading ? "Iniciando..." : `Iniciar Pipeline (${MODE_LABELS[pipelineMode]})`}
+                </button>
+              </div>
             )}
           </div>
         </div>

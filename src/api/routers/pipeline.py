@@ -4,13 +4,16 @@ import asyncio
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.infrastructure.database.connection import get_session
-from src.infrastructure.database.models import AgentLog, AgentState, Alert, ChatMessage, PipelineSession
+from src.infrastructure.database.connection import get_session, get_session_factory
+from src.infrastructure.database.models import (
+    AgentLog, AgentState, Alert, ChatMessage,
+    PipelineCheckpoint, PipelineExecutionLog, PipelineSession,
+)
 from src.infrastructure.websocket.manager import ws_manager
 
 router = APIRouter()
@@ -34,6 +37,8 @@ class SessionResponse(BaseModel):
     root_folder: str
     permissions: dict
     status: str
+    pipeline_mode: str | None = "normal"
+    current_phase: str | None = None
     created_at: str
     started_at: str | None
 
@@ -59,6 +64,16 @@ class MessageResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class StartPipelineRequest(BaseModel):
+    mode: str = "normal"  # normal | dry_run | mock
+
+
+class ApprovalDecision(BaseModel):
+    gate_id: int
+    decision: str  # approved | rejected | modified
+    comment: str | None = None
 
 
 # --- Pipeline status (existing) ---
@@ -138,7 +153,11 @@ async def get_session_detail(session_id: str, db: AsyncSession = Depends(get_ses
 
 
 @router.post("/sessions/{session_id}/start", response_model=SessionResponse)
-async def start_pipeline(session_id: str, db: AsyncSession = Depends(get_session)):
+async def start_pipeline(
+    session_id: str,
+    body: StartPipelineRequest | None = None,
+    db: AsyncSession = Depends(get_session),
+):
     """Start the pipeline for a session."""
     from src.api.pipeline_runner import run_pipeline
 
@@ -146,7 +165,12 @@ async def start_pipeline(session_id: str, db: AsyncSession = Depends(get_session
     if ps.status not in ("setup", "ready"):
         raise HTTPException(400, f"Cannot start pipeline in status '{ps.status}'")
 
+    mode = body.mode if body else "normal"
+    if mode not in ("normal", "dry_run", "mock"):
+        raise HTTPException(400, f"Invalid mode: {mode}")
+
     ps.status = "running"
+    ps.pipeline_mode = mode
     ps.started_at = datetime.now(timezone.utc)
     await db.commit()
     await db.refresh(ps)
@@ -167,7 +191,7 @@ async def start_pipeline(session_id: str, db: AsyncSession = Depends(get_session
     })
 
     # Launch the real pipeline in background — store ref to prevent GC
-    task = asyncio.create_task(run_pipeline(ps.session_id))
+    task = asyncio.create_task(run_pipeline(ps.session_id, pipeline_mode=mode))
     _running_tasks[ps.session_id] = task
     task.add_done_callback(lambda t: _running_tasks.pop(ps.session_id, None))
 
@@ -216,6 +240,52 @@ async def resume_pipeline_endpoint(session_id: str, db: AsyncSession = Depends(g
     await db.commit()
     await db.refresh(msg)
     await ws_manager.send_pipeline_chat({"session_id": session_id, "message": _message_to_response(msg)})
+
+    return _session_to_response(ps)
+
+
+@router.post("/sessions/{session_id}/resume-checkpoint", response_model=SessionResponse)
+async def resume_from_checkpoint(session_id: str, db: AsyncSession = Depends(get_session)):
+    """Resume the pipeline from the last checkpoint (re-launches the flow)."""
+    from src.api.pipeline_runner import run_pipeline
+
+    ps = await _get_session_or_404(session_id, db)
+    if ps.status not in ("error", "stopped", "paused"):
+        raise HTTPException(400, f"Cannot resume-checkpoint in status '{ps.status}'")
+
+    # Find last GOOD checkpoint (skip "failed" crash checkpoints)
+    result = await db.execute(
+        select(PipelineCheckpoint)
+        .where(PipelineCheckpoint.session_id == session_id)
+        .where(PipelineCheckpoint.status.in_(["in_progress", "completed"]))
+        .order_by(PipelineCheckpoint.id.desc())
+        .limit(1)
+    )
+    cp = result.scalar_one_or_none()
+    if not cp:
+        raise HTTPException(404, "No checkpoint found for this session")
+
+    resume_from = (cp.phase_name, cp.crew_index)
+
+    ps.status = "running"
+    await db.commit()
+    await db.refresh(ps)
+
+    status_label = "completada" if cp.status == "completed" else f"crew #{cp.crew_index} completado"
+    msg = ChatMessage(
+        session_id=session_id, role="system",
+        content=f"Reanudando pipeline desde checkpoint: fase={cp.phase_name} ({status_label}). Crews anteriores se omitiran.",
+    )
+    db.add(msg)
+    await db.commit()
+    await db.refresh(msg)
+    await ws_manager.send_pipeline_chat({"session_id": session_id, "message": _message_to_response(msg)})
+
+    task = asyncio.create_task(
+        run_pipeline(session_id, pipeline_mode=ps.pipeline_mode or "normal", resume_from=resume_from)
+    )
+    _running_tasks[session_id] = task
+    task.add_done_callback(lambda t: _running_tasks.pop(session_id, None))
 
     return _session_to_response(ps)
 
@@ -358,6 +428,163 @@ async def get_agent_logs(
     return [_log_to_response(l) for l in logs]
 
 
+# --- Approval Gates ---
+
+
+@router.post("/sessions/{session_id}/approve")
+async def submit_approval(session_id: str, body: ApprovalDecision):
+    """Submit a user decision for a pending approval gate."""
+    from src.infrastructure.approval.gate_controller import submit_gate_decision
+
+    if body.decision not in ("approved", "rejected", "modified"):
+        raise HTTPException(400, f"Invalid decision: {body.decision}")
+
+    found = await submit_gate_decision(body.gate_id, body.decision, body.comment)
+    if not found:
+        raise HTTPException(404, "Gate not found or already decided")
+    return {"status": "ok", "gate_id": body.gate_id, "decision": body.decision}
+
+
+@router.get("/sessions/{session_id}/gates")
+async def list_gates(session_id: str):
+    """List all approval gates for a session."""
+    from src.infrastructure.approval.gate_controller import get_gates_for_session
+    return await get_gates_for_session(session_id)
+
+
+@router.get("/sessions/{session_id}/gates/pending")
+async def get_pending_gate_endpoint(session_id: str):
+    """Get the current pending approval gate, if any."""
+    from src.infrastructure.approval.gate_controller import get_pending_gate
+    gate = await get_pending_gate(session_id)
+    if not gate:
+        return {"gate": None}
+    return {"gate": gate}
+
+
+# --- Execution Logs (Ronda 3) ---
+
+
+@router.get("/sessions/{session_id}/execution-logs")
+async def get_execution_logs(
+    session_id: str,
+    event_type: str | None = None,
+    agent_id: str | None = None,
+    phase: str | None = None,
+    limit: int = Query(default=100, le=500),
+    offset: int = Query(default=0, ge=0),
+    db: AsyncSession = Depends(get_session),
+):
+    """Get execution logs — paginated, filterable."""
+    await _get_session_or_404(session_id, db)
+    query = select(PipelineExecutionLog).where(PipelineExecutionLog.session_id == session_id)
+    if event_type:
+        query = query.where(PipelineExecutionLog.event_type == event_type)
+    if agent_id:
+        query = query.where(PipelineExecutionLog.agent_id == agent_id)
+    if phase:
+        query = query.where(PipelineExecutionLog.phase_name == phase)
+    query = query.order_by(PipelineExecutionLog.created_at.asc()).offset(offset).limit(limit)
+    result = await db.execute(query)
+    logs = result.scalars().all()
+    return [_exec_log_to_response(l) for l in logs]
+
+
+@router.get("/sessions/{session_id}/execution-logs/{log_id}")
+async def get_execution_log_detail(session_id: str, log_id: int, db: AsyncSession = Depends(get_session)):
+    """Get a single execution log entry with full content."""
+    result = await db.execute(
+        select(PipelineExecutionLog)
+        .where(PipelineExecutionLog.id == log_id)
+        .where(PipelineExecutionLog.session_id == session_id)
+    )
+    log = result.scalar_one_or_none()
+    if not log:
+        raise HTTPException(404, "Execution log not found")
+    return _exec_log_to_response(log)
+
+
+@router.get("/sessions/{session_id}/token-summary")
+async def get_token_summary(session_id: str, db: AsyncSession = Depends(get_session)):
+    """Get token usage summary — aggregated by agent, model."""
+    await _get_session_or_404(session_id, db)
+
+    # By agent
+    result = await db.execute(
+        select(
+            AgentLog.agent_id,
+            func.sum(AgentLog.input_tokens).label("input_tokens"),
+            func.sum(AgentLog.output_tokens).label("output_tokens"),
+            func.sum(AgentLog.total_tokens).label("total_tokens"),
+            func.count().label("call_count"),
+        )
+        .where(AgentLog.session_id == session_id)
+        .group_by(AgentLog.agent_id)
+        .order_by(func.sum(AgentLog.total_tokens).desc())
+    )
+    by_agent = [
+        {
+            "agent_id": row.agent_id,
+            "input_tokens": row.input_tokens or 0,
+            "output_tokens": row.output_tokens or 0,
+            "total_tokens": row.total_tokens or 0,
+            "call_count": row.call_count,
+        }
+        for row in result
+    ]
+
+    # By model
+    result = await db.execute(
+        select(
+            AgentLog.model,
+            func.sum(AgentLog.input_tokens).label("input_tokens"),
+            func.sum(AgentLog.output_tokens).label("output_tokens"),
+            func.sum(AgentLog.total_tokens).label("total_tokens"),
+            func.count().label("call_count"),
+        )
+        .where(AgentLog.session_id == session_id)
+        .group_by(AgentLog.model)
+    )
+    by_model = [
+        {
+            "model": row.model or "unknown",
+            "input_tokens": row.input_tokens or 0,
+            "output_tokens": row.output_tokens or 0,
+            "total_tokens": row.total_tokens or 0,
+            "call_count": row.call_count,
+        }
+        for row in result
+    ]
+
+    # Totals
+    total_input = sum(a["input_tokens"] for a in by_agent)
+    total_output = sum(a["output_tokens"] for a in by_agent)
+
+    return {
+        "total_input_tokens": total_input,
+        "total_output_tokens": total_output,
+        "total_tokens": total_input + total_output,
+        "by_agent": by_agent,
+        "by_model": by_model,
+    }
+
+
+@router.get("/sessions/{session_id}/execution-logs/export")
+async def export_execution_logs(
+    session_id: str,
+    db: AsyncSession = Depends(get_session),
+):
+    """Export all execution logs as JSON."""
+    await _get_session_or_404(session_id, db)
+    result = await db.execute(
+        select(PipelineExecutionLog)
+        .where(PipelineExecutionLog.session_id == session_id)
+        .order_by(PipelineExecutionLog.created_at.asc())
+    )
+    logs = result.scalars().all()
+    return [_exec_log_to_response(l) for l in logs]
+
+
 # --- Helpers ---
 
 
@@ -378,6 +605,8 @@ def _session_to_response(ps: PipelineSession) -> dict:
         "root_folder": ps.root_folder,
         "permissions": ps.permissions,
         "status": ps.status,
+        "pipeline_mode": getattr(ps, "pipeline_mode", "normal") or "normal",
+        "current_phase": getattr(ps, "current_phase", None),
         "created_at": ps.created_at.isoformat() if ps.created_at else None,
         "started_at": ps.started_at.isoformat() if ps.started_at else None,
     }
@@ -408,5 +637,18 @@ def _log_to_response(log: AgentLog) -> dict:
         "total_tokens": log.total_tokens,
         "duration_ms": log.duration_ms,
         "model": log.model,
+        "created_at": log.created_at.isoformat() if log.created_at else None,
+    }
+
+
+def _exec_log_to_response(log: PipelineExecutionLog) -> dict:
+    return {
+        "id": log.id,
+        "session_id": log.session_id,
+        "event_type": log.event_type,
+        "phase_name": log.phase_name,
+        "agent_id": log.agent_id,
+        "content": log.content,
+        "metadata": log.metadata_,
         "created_at": log.created_at.isoformat() if log.created_at else None,
     }

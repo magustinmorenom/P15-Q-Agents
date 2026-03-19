@@ -1,13 +1,15 @@
 import { useState } from "react";
 import type { Agent, AgentLog } from "../../types/agent";
 import StatusBadge from "../common/StatusBadge";
+import TokenMonitor from "./TokenMonitor";
 
 interface Props {
   agents: Agent[];
   agentLogs: AgentLog[];
+  sessionId?: string | null;
 }
 
-export default function AgentActivityPanel({ agents, agentLogs }: Props) {
+export default function AgentActivityPanel({ agents, agentLogs, sessionId }: Props) {
   const [expandedAgent, setExpandedAgent] = useState<string | null>(null);
 
   const active = agents.filter((a) => a.status === "ACTIVE");
@@ -36,6 +38,13 @@ export default function AgentActivityPanel({ agents, agentLogs }: Props) {
           {active.length} activo{active.length !== 1 ? "s" : ""}
         </span>
       </div>
+
+      {/* Token Monitor */}
+      {sessionId && (
+        <div className="mb-2">
+          <TokenMonitor sessionId={sessionId} refreshTrigger={agentLogs.length} />
+        </div>
+      )}
 
       {relevantAgents.length === 0 ? (
         <div className="flex flex-1 items-center justify-center">

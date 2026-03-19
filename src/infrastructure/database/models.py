@@ -116,6 +116,9 @@ class PipelineSession(Base):
     root_folder: Mapped[str] = mapped_column(Text, nullable=False)
     permissions: Mapped[dict] = mapped_column(JSONB, default=dict)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="setup")
+    pipeline_mode: Mapped[str] = mapped_column(String(20), default="normal")
+    current_phase: Mapped[str | None] = mapped_column(String(50))
+    last_checkpoint_id: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )
@@ -143,6 +146,62 @@ class ChatMessage(Base):
     )
 
     session: Mapped["PipelineSession"] = relationship(back_populates="messages")
+
+
+class PipelineCheckpoint(Base):
+    __tablename__ = "pipeline_checkpoints"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("pipeline_sessions.session_id", ondelete="CASCADE"), nullable=False,
+    )
+    phase_name: Mapped[str] = mapped_column(String(50), nullable=False)
+    crew_index: Mapped[int] = mapped_column(Integer, default=0)
+    flow_state_json: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    crew_outputs_json: Mapped[dict] = mapped_column(JSONB, default=dict)
+    status: Mapped[str] = mapped_column(String(20), default="in_progress")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+
+
+class PipelineExecutionLog(Base):
+    __tablename__ = "pipeline_execution_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("pipeline_sessions.session_id", ondelete="CASCADE"), nullable=False,
+    )
+    event_type: Mapped[str] = mapped_column(String(30), nullable=False)
+    phase_name: Mapped[str | None] = mapped_column(String(50))
+    agent_id: Mapped[str | None] = mapped_column(String(10))
+    content: Mapped[str | None] = mapped_column(Text)
+    metadata_: Mapped[dict] = mapped_column("metadata_", JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+
+
+class ApprovalGate(Base):
+    __tablename__ = "approval_gates"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("pipeline_sessions.session_id", ondelete="CASCADE"), nullable=False,
+    )
+    phase_name: Mapped[str] = mapped_column(String(50), nullable=False)
+    gate_type: Mapped[str] = mapped_column(String(20), default="phase")
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    description: Mapped[str | None] = mapped_column(String(500))
+    context_json: Mapped[dict] = mapped_column(JSONB, default=dict)
+    user_comment: Mapped[str | None] = mapped_column(Text)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
 
 
 class AgentLog(Base):

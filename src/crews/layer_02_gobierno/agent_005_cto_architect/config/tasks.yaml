@@ -1,11 +1,17 @@
 make_architecture_decisions:
   description: >
     Documentar decisiones tecnicas en formato ADR (Architecture Decision
-    Record). Cada ADR debe incluir:
+    Record) PARA EL PROYECTO DEL CLIENTE. Cada ADR debe estar alineado
+    con los requerimientos del proyecto:
+
+    REQUERIMIENTOS DEL PROYECTO:
+    {user_requirements}
+
+    Cada ADR debe incluir:
 
     1. Titulo: Formato "ADR-NNN: [Decision concisa]"
     2. Estado: proposed, accepted, deprecated, superseded
-    3. Contexto: Por que se necesita esta decision
+    3. Contexto: Por que se necesita esta decision PARA ESTE PROYECTO
     4. Opciones evaluadas: Minimo 2, maximo 4
     5. Criterios de evaluacion ponderados:
        - Performance (peso segun caso)
@@ -16,6 +22,10 @@ make_architecture_decisions:
        - Seguridad
     6. Decision: La opcion elegida con score final
     7. Consecuencias: Positivas, negativas, riesgos aceptados
+
+    IMPORTANTE: Las decisiones deben ser para el proyecto del CLIENTE
+    (ej: framework web, ORM, auth, etc.), NO para una plataforma de
+    agentes o herramienta interna.
 
     Guardar cada ADR via file_writer en context/decisions/ADR-NNN.md.
     Publicar via message_bus a todos los agentes afectados.
@@ -32,7 +42,7 @@ make_architecture_decisions:
 define_standards:
   description: >
     Establecer y documentar los estandares de codificacion y scaffolding
-    para toda la fabrica. Los estandares cubren:
+    para el proyecto del cliente. Los estandares cubren:
 
     1. Estructura de directorios: Convencion para cada tipo de componente
     2. Naming conventions: Variables, funciones, clases, archivos

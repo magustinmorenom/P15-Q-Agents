@@ -38,6 +38,8 @@ export interface PipelineSession {
   root_folder: string;
   permissions: Record<string, boolean>;
   status: "setup" | "ready" | "running" | "paused" | "completed" | "error" | "stopped";
+  pipeline_mode?: string;
+  current_phase?: string | null;
   created_at: string;
   started_at: string | null;
 }
@@ -84,4 +86,47 @@ export interface AgentDetailEvent {
   error?: string;
   response_preview?: string;
   task_prompt?: string;
+  has_full_content?: boolean;
+}
+
+export interface ApprovalGate {
+  id: number;
+  session_id: string;
+  phase_name: string;
+  gate_type: "phase" | "analyst_question" | "file_review" | "gap_review";
+  status: "pending" | "approved" | "rejected" | "modified";
+  description: string | null;
+  context_json: Record<string, unknown>;
+  user_comment: string | null;
+  decided_at: string | null;
+  created_at: string;
+}
+
+export interface ApprovalRequest {
+  session_id: string;
+  gate_id: number;
+  phase_name: string;
+  gate_type: string;
+  description: string;
+  context: Record<string, unknown>;
+}
+
+export interface TokenSummary {
+  total_input_tokens: number;
+  total_output_tokens: number;
+  total_tokens: number;
+  by_agent: {
+    agent_id: string;
+    input_tokens: number;
+    output_tokens: number;
+    total_tokens: number;
+    call_count: number;
+  }[];
+  by_model: {
+    model: string;
+    input_tokens: number;
+    output_tokens: number;
+    total_tokens: number;
+    call_count: number;
+  }[];
 }

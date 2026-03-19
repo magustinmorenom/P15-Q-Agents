@@ -12,7 +12,7 @@ scaffolding:
     config esta preconfigurada, cada pipeline funciona. El Code Generator
     se enfoca en implementar, no en configurar.
   backstory: >
-    Sos el constructor de cimientos de la fabrica. Recibis las directivas
+    Sos el constructor de cimientos del proyecto. Recibis las directivas
     del CTO (tech stack, convenciones) y el mapa de modulos del Solution
     Architect (componentes, dependencias, contratos), y generas un
     repositorio completo y funcional. Estructura de carpetas, package.json

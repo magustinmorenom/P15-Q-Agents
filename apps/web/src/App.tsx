@@ -21,7 +21,8 @@ export default function App() {
   const [currentView, setCurrentView] = useState<View>("launch");
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const [agentDetailEvents, setAgentDetailEvents] = useState<AgentDetailEvent[]>([]);
-  const { alerts, messages, onPipelineChat, onAgentUpdate, onAgentLog, onAgentDetail } = useWebSocket();
+  const { alerts, messages, onPipelineChat, onAgentUpdate, onAgentLog, onAgentDetail, onApprovalRequest } = useWebSocket();
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
 
   useEffect(() => {
     fetchAgents().then(setAgents).catch(console.error);
@@ -44,6 +45,21 @@ export default function App() {
     },
     [],
   );
+
+  // Track active session from localStorage (set by PipelineChat)
+  useEffect(() => {
+    const check = () => setActiveSessionId(localStorage.getItem("q-agents-active-session"));
+    check();
+    const interval = setInterval(check, 2000);
+    return () => clearInterval(interval);
+  }, []);
+
+  // Called by PipelineChat when pipeline starts or resumes — clears stale state
+  const handlePipelineReset = useCallback(() => {
+    setAgentDetailEvents([]);
+    setAgentLogs([]);
+    setSelectedAgentId(null);
+  }, []);
 
   // Real-time agent log events via WS
   const handleAgentLog = useCallback((log: AgentLog) => {
@@ -87,7 +103,7 @@ export default function App() {
 
   let secondaryPanel: React.ReactNode | undefined;
   if (isLaunch) {
-    secondaryPanel = <AgentActivityPanel agents={agents} agentLogs={agentLogs} />;
+    secondaryPanel = <AgentActivityPanel agents={agents} agentLogs={agentLogs} sessionId={activeSessionId} />;
   } else if ((showGrid || showPipeline) && selectedAgent) {
     secondaryPanel = (
       <AgentDetailPanel
@@ -106,7 +122,7 @@ export default function App() {
     >
       {/* PipelineChat always mounted — preserves state across navigation */}
       <div className={isLaunch ? "flex h-full flex-col" : "hidden"}>
-        <PipelineChat onPipelineChat={onPipelineChat} />
+        <PipelineChat onPipelineChat={onPipelineChat} onApprovalRequest={onApprovalRequest} onPipelineReset={handlePipelineReset} />
       </div>
       {showGrid && <AgentGrid agents={agents} onAgentClick={handleAgentClick} selectedAgentId={selectedAgentId} />}
       {showPipeline && <PipelineView agents={agents} onAgentClick={handleAgentClick} selectedAgentId={selectedAgentId} />}

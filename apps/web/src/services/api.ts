@@ -1,4 +1,4 @@
-import type { Agent, AgentLog, Alert, ChatMessage, MessageTraceItem, PipelineSession } from "../types/agent";
+import type { Agent, AgentLog, Alert, ApprovalGate, ChatMessage, MessageTraceItem, PipelineSession, TokenSummary } from "../types/agent";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
@@ -80,9 +80,11 @@ export async function uploadMdFile(sessionId: string, file: File): Promise<ChatM
   return response.json();
 }
 
-export function startPipeline(sessionId: string): Promise<PipelineSession> {
+export function startPipeline(sessionId: string, mode: string = "normal"): Promise<PipelineSession> {
   return apiFetch<PipelineSession>(`/pipeline/sessions/${sessionId}/start`, {
     method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mode }),
   });
 }
 
@@ -98,6 +100,12 @@ export function resumePipeline(sessionId: string): Promise<PipelineSession> {
   });
 }
 
+export function resumeFromCheckpoint(sessionId: string): Promise<PipelineSession> {
+  return apiFetch<PipelineSession>(`/pipeline/sessions/${sessionId}/resume-checkpoint`, {
+    method: "POST",
+  });
+}
+
 export function stopPipeline(sessionId: string): Promise<PipelineSession> {
   return apiFetch<PipelineSession>(`/pipeline/sessions/${sessionId}/stop`, {
     method: "POST",
@@ -107,4 +115,55 @@ export function stopPipeline(sessionId: string): Promise<PipelineSession> {
 export function fetchAgentLogs(sessionId: string, agentId?: string): Promise<AgentLog[]> {
   const params = agentId ? `?agent_id=${agentId}` : "";
   return apiFetch<AgentLog[]>(`/pipeline/sessions/${sessionId}/logs${params}`);
+}
+
+// --- Approval Gates ---
+
+export function submitApproval(
+  sessionId: string,
+  gateId: number,
+  decision: "approved" | "rejected" | "modified",
+  comment?: string,
+): Promise<{ status: string; gate_id: number; decision: string }> {
+  return apiFetch(`/pipeline/sessions/${sessionId}/approve`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ gate_id: gateId, decision, comment }),
+  });
+}
+
+export function fetchGates(sessionId: string): Promise<ApprovalGate[]> {
+  return apiFetch<ApprovalGate[]>(`/pipeline/sessions/${sessionId}/gates`);
+}
+
+export function fetchPendingGate(sessionId: string): Promise<{ gate: ApprovalGate | null }> {
+  return apiFetch<{ gate: ApprovalGate | null }>(`/pipeline/sessions/${sessionId}/gates/pending`);
+}
+
+// --- Execution Logs ---
+
+export function fetchExecutionLogs(
+  sessionId: string,
+  params?: { event_type?: string; agent_id?: string; phase?: string; limit?: number; offset?: number },
+) {
+  const searchParams = new URLSearchParams();
+  if (params?.event_type) searchParams.set("event_type", params.event_type);
+  if (params?.agent_id) searchParams.set("agent_id", params.agent_id);
+  if (params?.phase) searchParams.set("phase", params.phase);
+  if (params?.limit) searchParams.set("limit", String(params.limit));
+  if (params?.offset) searchParams.set("offset", String(params.offset));
+  const qs = searchParams.toString();
+  return apiFetch(`/pipeline/sessions/${sessionId}/execution-logs${qs ? `?${qs}` : ""}`);
+}
+
+export function fetchExecutionLogDetail(sessionId: string, logId: number) {
+  return apiFetch(`/pipeline/sessions/${sessionId}/execution-logs/${logId}`);
+}
+
+export function fetchTokenSummary(sessionId: string): Promise<TokenSummary> {
+  return apiFetch<TokenSummary>(`/pipeline/sessions/${sessionId}/token-summary`);
+}
+
+export function exportExecutionLogs(sessionId: string) {
+  return apiFetch(`/pipeline/sessions/${sessionId}/execution-logs/export`);
 }

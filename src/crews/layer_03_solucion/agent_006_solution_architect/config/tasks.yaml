@@ -1,7 +1,12 @@
 define_bounded_contexts:
   description: >
-    Identificar y documentar los bounded contexts del sistema usando
-    Domain-Driven Design. Para cada bounded context:
+    Identificar y documentar los bounded contexts del sistema DEL PROYECTO
+    DEL CLIENTE usando Domain-Driven Design.
+
+    REQUERIMIENTOS DEL PROYECTO:
+    {user_requirements}
+
+    Para cada bounded context:
 
     1. Nombre del contexto y descripcion
     2. Entidades y Value Objects que pertenecen a este contexto
@@ -59,7 +64,7 @@ design_api_contracts:
 produce_sad:
   description: >
     Producir el Solution Architecture Document (SAD) como fuente de verdad
-    arquitectonica del sistema. El SAD incluye:
+    arquitectonica del sistema DEL PROYECTO DEL CLIENTE. El SAD incluye:
 
     1. Vision General: Proposito del sistema, stakeholders, constraints
     2. Diagramas C4:

@@ -10,6 +10,10 @@ class FlowState(BaseModel):
     project_name: str = ""
     project_description: str = ""
 
+    # Output isolation & mode
+    root_folder: str = ""
+    pipeline_mode: str = "normal"  # normal | dry_run | mock
+
     # Pipeline control
     current_phase: str = "idle"  # idle, discovery, design, bootstrap, execution, control, delivery
     active_agents: list[str] = Field(default_factory=list)

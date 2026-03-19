@@ -1,6 +1,6 @@
 route_messages:
   description: >
-    Enrutar mensajes entre agentes de la fabrica y el cliente, seleccionando
+    Enrutar mensajes entre agentes del equipo y el cliente, seleccionando
     el canal apropiado para cada comunicacion. Para cada mensaje saliente:
 
     1. Identificar el tipo de mensaje (pregunta, entregable, notificacion,

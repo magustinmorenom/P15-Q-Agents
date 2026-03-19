@@ -1,7 +1,12 @@
 prioritize_backlog:
   description: >
     Evaluar y priorizar todas las historias de usuario del backlog usando
-    el framework WSJF (Weighted Shortest Job First). Para cada historia:
+    el framework WSJF (Weighted Shortest Job First).
+
+    REQUERIMIENTOS DEL PROYECTO DEL CLIENTE:
+    {user_requirements}
+
+    Para cada historia:
 
     1. Evaluar Business Value (1-10): Impacto en el negocio
     2. Evaluar Time Criticality (1-10): Urgencia temporal

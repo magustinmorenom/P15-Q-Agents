@@ -1,6 +1,6 @@
 const WS_URL = import.meta.env.VITE_WS_URL || "ws://localhost:8000/ws/dashboard";
 
-export type WSEventType = "agent_update" | "alert" | "message_trace" | "pipeline_status" | "pipeline_chat" | "agent_log" | "agent_detail";
+export type WSEventType = "agent_update" | "alert" | "message_trace" | "pipeline_status" | "pipeline_chat" | "agent_log" | "agent_detail" | "approval_request";
 
 export interface WSMessage {
   type: WSEventType;

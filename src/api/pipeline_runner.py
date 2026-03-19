@@ -17,6 +17,20 @@ from src.infrastructure.database.models import AgentLog, AgentState, ChatMessage
 from src.infrastructure.websocket.manager import ws_manager
 
 
+# ── Agent state reset ─────────────────────────────────────────────────────
+
+
+async def reset_agent_states() -> None:
+    """Reset all agent states to IDLE — called before pipeline start/resume."""
+    factory = get_session_factory()
+    async with factory() as db:
+        await db.execute(
+            update(AgentState).values(status="IDLE", current_task=None)
+        )
+        await db.commit()
+    logger.info("All agent states reset to IDLE")
+
+
 # ── Pipeline control ────────────────────────────────────────────────────────
 # threading.Event for pause/resume between agents (checked in flow._run_crew)
 # and a stop flag to abort the pipeline entirely.
@@ -220,9 +234,10 @@ class _PhaseReporter:
     using run_coroutine_threadsafe().
     """
 
-    def __init__(self, session_id: str, loop: asyncio.AbstractEventLoop):
+    def __init__(self, session_id: str, loop: asyncio.AbstractEventLoop, execution_logger=None):
         self.session_id = session_id
         self.loop = loop
+        self.execution_logger = execution_logger
 
     def _run(self, coro):
         """Submit a coroutine to the event loop from a worker thread."""
@@ -231,19 +246,27 @@ class _PhaseReporter:
 
     def phase(self, name: str, description: str):
         self._run(_add_chat_message(self.session_id, "system", f"▶ Fase: {name} — {description}"))
+        if self.execution_logger:
+            self.execution_logger.log("phase_start", phase_name=name, content=description)
 
     def agent_start(self, agent_id: str, task: str):
         self._run(_set_agent_status(agent_id, "ACTIVE", task))
         self._run(_add_chat_message(self.session_id, "agent", f"Iniciando: {task}", agent_id))
+        if self.execution_logger:
+            self.execution_logger.log("crew_start", agent_id=agent_id, content=task)
 
     def agent_done(self, agent_id: str, summary: str):
         self._run(_increment_tasks_completed(agent_id))
         self._run(_set_agent_status(agent_id, "IDLE"))
         self._run(_add_chat_message(self.session_id, "agent", summary, agent_id))
+        if self.execution_logger:
+            self.execution_logger.log("crew_complete", agent_id=agent_id, content=summary)
 
     def agent_error(self, agent_id: str, error: str):
         self._run(_set_agent_status(agent_id, "ERROR", f"Error: {error[:100]}"))
         self._run(_add_chat_message(self.session_id, "agent", f"Error: {error}", agent_id))
+        if self.execution_logger:
+            self.execution_logger.log("crew_error", agent_id=agent_id, content=error)
 
     def llm_event(
         self, agent_id: str, prompt_summary: str,
@@ -253,6 +276,17 @@ class _PhaseReporter:
             self.session_id, agent_id, prompt_summary,
             input_tokens, output_tokens, duration_ms, model,
         ))
+        if self.execution_logger:
+            self.execution_logger.log(
+                "llm_call", agent_id=agent_id,
+                content=prompt_summary,
+                metadata={
+                    "input_tokens": input_tokens,
+                    "output_tokens": output_tokens,
+                    "duration_ms": duration_ms,
+                    "model": model,
+                },
+            )
 
 
 # ── Sync flow runner (called from thread) ─────────────────────────────────
@@ -264,10 +298,14 @@ def _run_flow_sync(
     root_folder: str,
     session_id: str,
     loop: asyncio.AbstractEventLoop,
+    pipeline_mode: str = "normal",
+    resume_from: tuple[str, int] | None = None,
 ):
     """Run QAgentsFlow synchronously in a worker thread."""
     from src.flow import QAgentsFlow
     from src.infrastructure.events.agent_detail_listener import activate, deactivate
+    from src.infrastructure.checkpoint.manager import CheckpointManager
+    from src.infrastructure.logging.execution_logger import ExecutionLogger
 
     # Reset control flags for this run
     _pause_event.set()   # unpaused
@@ -277,20 +315,54 @@ def _run_flow_sync(
     # and would break uvicorn's reload watcher).
     os.makedirs(root_folder, exist_ok=True)
 
+    # Set env for FileWriterTool and ClientPlatformAPITool HITL
+    os.environ["Q_AGENTS_PROJECT_ROOT"] = root_folder
+    os.environ["Q_AGENTS_SESSION_ID"] = session_id
+
+    # Create infrastructure managers
+    checkpoint_mgr = CheckpointManager(session_id, loop)
+    exec_logger = ExecutionLogger(session_id, loop)
+
+    # If resuming, restore flow state from checkpoint
     flow = QAgentsFlow()
+    if resume_from:
+        saved_state = checkpoint_mgr.get_flow_state_dict()
+        if saved_state:
+            from src.state import FlowState
+            flow.state = FlowState(**saved_state)
+        flow.resume_from = resume_from
+
     flow.state.project_name = project_name
     flow.state.project_description = project_description
+    flow.state.root_folder = root_folder
+    flow.state.pipeline_mode = pipeline_mode
 
-    # Inject the thread-safe reporter
-    flow.reporter = _PhaseReporter(session_id, loop)
+    # Inject managers
+    flow.checkpoint_manager = checkpoint_mgr
+    flow.execution_logger = exec_logger
+    flow.reporter = _PhaseReporter(session_id, loop, exec_logger)
+
+    # Import here to avoid circular — only create if not mock mode
+    if pipeline_mode != "mock":
+        from src.infrastructure.approval.gate_controller import ApprovalGateController
+        flow.gate_controller = ApprovalGateController(session_id, loop)
 
     # Activate CrewAI event bus listener for real-time agent detail
-    activate(session_id, loop)
+    activate(session_id, loop, exec_logger)
     try:
         # Flow.kickoff() is SYNC — it blocks until complete.
-        # Internally it handles async via its own event loop.
         result = flow.kickoff()
         return result
+    except Exception:
+        # On crash, save a failed checkpoint before propagating
+        try:
+            checkpoint_mgr.save_checkpoint(
+                flow.state.current_phase, -1, flow.state.model_dump(), status="failed",
+            )
+            exec_logger.log("pipeline_error", content=traceback.format_exc())
+        except Exception:
+            logger.debug("Failed to save crash checkpoint", exc_info=True)
+        raise
     finally:
         deactivate()
 
@@ -298,8 +370,15 @@ def _run_flow_sync(
 # ── Main entry point ───────────────────────────────────────────────────────
 
 
-async def run_pipeline(session_id: str) -> None:
+async def run_pipeline(
+    session_id: str,
+    pipeline_mode: str = "normal",
+    resume_from: tuple[str, int] | None = None,
+) -> None:
     """Async entry point — called from the FastAPI endpoint as a background task."""
+    # Reset all agent states to IDLE before starting/resuming
+    await reset_agent_states()
+
     factory = get_session_factory()
     async with factory() as db:
         result = await db.execute(
@@ -313,9 +392,11 @@ async def run_pipeline(session_id: str) -> None:
 
     await _add_chat_message(session_id, "system", "Preparando requerimientos del proyecto...")
     project_description = await _prepare_requirements(session_id, root_folder)
+
+    mode_label = {"normal": "Normal", "dry_run": "Dry-Run (LLM barato)", "mock": "Mock (sin LLM)"}
     await _add_chat_message(
         session_id, "system",
-        f"Requerimientos guardados. Iniciando pipeline de 9 fases con 27 agentes...",
+        f"Requerimientos guardados. Iniciando pipeline de 9 fases con 27 agentes... [Modo: {mode_label.get(pipeline_mode, pipeline_mode)}]",
     )
 
     # Get the running loop BEFORE spawning the thread
@@ -323,9 +404,9 @@ async def run_pipeline(session_id: str) -> None:
 
     try:
         # CrewAI crews are blocking/sync — run in a thread pool.
-        # The _PhaseReporter bridges sync thread → async loop.
         await asyncio.to_thread(
-            _run_flow_sync, project_name, project_description, root_folder, session_id, loop,
+            _run_flow_sync, project_name, project_description, root_folder,
+            session_id, loop, pipeline_mode, resume_from,
         )
         await _add_chat_message(session_id, "system", "Pipeline completado exitosamente.")
         await _update_session_status(session_id, "completed")
